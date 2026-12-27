@@ -264,10 +264,16 @@ export const TuneView: React.FC<TuneViewProps> = ({
   }, [audioEnabled, audioMode, audioSwr, volume]);
 
   const handleFitSweep = () => {
-    const bw = Math.max(target.stopHz - target.startHz, target.band.startHz * 0.12);
-    const pad = Math.round(bw * 1.5);
-    const startHz = Math.max(50_000, target.startHz - pad);
-    const stopHz = Math.min(6_300_000_000, target.stopHz + pad);
+    const bw = Math.max(0, target.stopHz - target.startHz);
+    const centerHz = (target.startHz + target.stopHz) / 2;
+    // Pad by ~4% of center frequency (or 0.75x band width), capped at 15% of center
+    const rawPad = Math.min(
+      Math.max(bw * 0.75, centerHz * 0.04),
+      centerHz * 0.15
+    );
+    const step = centerHz >= 100_000_000 ? 1_000_000 : 10_000;
+    const startHz = Math.max(50_000, Math.floor((target.startHz - rawPad) / step) * step);
+    const stopHz = Math.min(6_300_000_000, Math.ceil((target.stopHz + rawPad) / step) * step);
     onRunSweep(startHz, stopHz);
   };
 
