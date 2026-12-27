@@ -100,9 +100,9 @@ const ALL_CHARTS: { id: ChartId; label: string; desc: string }[] = [
 ];
 
 const LAYOUT_PRESETS: { id: string; label: string; charts: ChartId[] }[] = [
-  { id: '3', label: '3 (O4)', charts: ['smith', 'rl', 'vswr'] },
-  { id: '4', label: '4 (All)', charts: ['smith', 'rl', 'vswr', 's21'] },
-  { id: '2', label: '2 (SWR+RL)', charts: ['rl', 'vswr'] },
+  { id: '3', label: '3 (S11 All)', charts: ['smith', 'rl', 'vswr'] },
+  { id: '4', label: '4 (S11 + S21)', charts: ['smith', 'rl', 'vswr', 's21'] },
+  { id: '2', label: '2 (SWR + RL)', charts: ['rl', 'vswr'] },
   { id: '1', label: '1 (VSWR)', charts: ['vswr'] },
 ];
 

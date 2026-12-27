@@ -3,6 +3,8 @@ import {
   ArrowUpRight,
   Download,
   Layers,
+  Maximize2,
+  Minimize2,
   Plus,
   RotateCcw,
   Search,
@@ -87,16 +89,16 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const [search, setSearch] = useState('');
   const [bandFocusId, setBandFocusId] = useState<string>('all_bands');
   const [customZoom, setCustomZoom] = useState<[number, number] | null>(null);
-  const [maximizedChart, setMaximizedChart] = useState<'vswr' | 'rl' | 'smith' | null>(null);
+  const [maximizedPanel, setMaximizedPanel] = useState<'vswr' | 'rl' | 'smith' | 'params' | null>(null);
 
   useEffect(() => {
-    if (!maximizedChart) return;
+    if (!maximizedPanel) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMaximizedChart(null);
+      if (e.key === 'Escape') setMaximizedPanel(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [maximizedChart]);
+  }, [maximizedPanel]);
 
   const enabledBands = useMemo(() => bands.filter((b) => b.enabled), [bands]);
 
@@ -253,8 +255,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
     [quickFreqs, focusFreqHz]
   );
 
-  const toggleMaximize = (chart: 'vswr' | 'rl' | 'smith') => {
-    setMaximizedChart((prev) => (prev === chart ? null : chart));
+  const toggleMaximize = (panel: 'vswr' | 'rl' | 'smith' | 'params') => {
+    setMaximizedPanel((prev) => (prev === panel ? null : panel));
   };
 
   // Per-band stats across all compared antennas
@@ -575,8 +577,13 @@ export const CompareView: React.FC<CompareViewProps> = ({
 
         {/* Multi-Antenna Overlay Charts + Channel Parameters Slot */}
         {(() => {
+          const isParamsMax = maximizedPanel === 'params';
           const markerParamsPanel = (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 flex flex-col min-h-[300px]">
+            <div
+              className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 flex flex-col ${
+                isParamsMax ? 'min-h-[60vh]' : 'min-h-[300px]'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -591,12 +598,98 @@ export const CompareView: React.FC<CompareViewProps> = ({
                     {formatChannelMhz(focusFreqHz)}
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-500">Click chart or channel pill</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 hidden sm:inline">
+                    Click chart or channel pill
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleMaximize('params')}
+                    title={isParamsMax ? 'Restore normal size (Esc)' : 'Maximize parameters'}
+                    className="p-1 rounded-md border border-slate-300/70 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 text-slate-500 dark:text-slate-400 hover:text-sky-500 dark:hover:text-sky-400 hover:border-sky-500/60 cursor-pointer transition-colors"
+                  >
+                    {isParamsMax ? (
+                      <Minimize2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {markerRankings.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center text-xs text-slate-500 py-8">
                   Select antennas on the left to compare parameters at this channel.
+                </div>
+              ) : isParamsMax ? (
+                <div className="flex-1 overflow-auto mt-2">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
+                        <th className="py-2 pr-2">#</th>
+                        <th className="py-2 px-2">Antenna</th>
+                        <th className="py-2 px-2 text-right">SWR</th>
+                        <th className="py-2 px-2 text-right">Δ vs Best</th>
+                        <th className="py-2 px-2 text-right">Return Loss</th>
+                        <th className="py-2 px-2 text-right">Reflected</th>
+                        <th className="py-2 px-2 text-right">Mismatch Loss</th>
+                        <th className="py-2 px-2 text-right">Impedance</th>
+                        <th className="py-2 px-2 text-right">Equiv. L/C</th>
+                        <th className="py-2 pl-2">Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70 font-mono">
+                      {markerRankings.map((r, idx) => (
+                        <tr
+                          key={r.item.id}
+                          className={idx === 0 && r.inRange ? 'bg-emerald-500/5' : ''}
+                        >
+                          <td className="py-2 pr-2 font-sans">
+                            {idx === 0 && r.inRange ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
+                                <Trophy className="w-3.5 h-3.5" /> 1
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">{idx + 1}</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 font-sans">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: r.item.color }}
+                              />
+                              <span className="font-semibold">{r.item.label}</span>
+                            </div>
+                          </td>
+                          {r.inRange && r.z ? (
+                            <>
+                              <td className={`py-2 px-2 text-right font-bold ${swrTextColor(r.swr)}`}>
+                                {r.swr.toFixed(2)}
+                              </td>
+                              <td className="py-2 px-2 text-right text-slate-500">
+                                {idx === 0 ? 'best' : `+${(r.swr - bestMarkerSwr).toFixed(2)}`}
+                              </td>
+                              <td className="py-2 px-2 text-right">{r.rlDb.toFixed(1)} dB</td>
+                              <td className="py-2 px-2 text-right">{r.reflPct.toFixed(1)}%</td>
+                              <td className="py-2 px-2 text-right">{r.mlDb.toFixed(2)} dB</td>
+                              <td className="py-2 px-2 text-right">{formatImpedance(r.z)}</td>
+                              <td className="py-2 px-2 text-right text-slate-400">
+                                {formatReactanceEquiv(focusFreqHz, r.z.im)}
+                              </td>
+                            </>
+                          ) : (
+                            <td colSpan={7} className="py-2 px-2 text-right text-slate-500 font-sans">
+                              out of sweep range
+                            </td>
+                          )}
+                          <td className="py-2 pl-2 font-sans text-slate-500 max-w-[200px] truncate">
+                            {r.item.notes || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800/70 mt-1">
@@ -670,11 +763,15 @@ export const CompareView: React.FC<CompareViewProps> = ({
             </div>
           );
 
-          if (maximizedChart) {
+          if (maximizedPanel === 'params') {
+            return <div className="space-y-3">{markerParamsPanel}</div>;
+          }
+
+          if (maximizedPanel) {
             return (
               <div className="space-y-3">
                 <div className="h-[64vh] min-h-[440px]">
-                  {maximizedChart === 'smith' ? (
+                  {maximizedPanel === 'smith' ? (
                     <SmithChart
                       traces={traces}
                       bands={bands}
@@ -690,7 +787,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                     />
                   ) : (
                     <FrequencyChart
-                      kind={maximizedChart}
+                      kind={maximizedPanel}
                       traces={traces}
                       bands={bands}
                       markers={[]}
@@ -702,7 +799,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       onSelectFreq={setMarkerFreq}
                       onZoomRange={(a, b) => setCustomZoom([a, b])}
                       isMaximized
-                      onToggleMaximize={() => toggleMaximize(maximizedChart)}
+                      onToggleMaximize={() => toggleMaximize(maximizedPanel)}
                     />
                   )}
                 </div>
