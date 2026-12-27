@@ -67,15 +67,12 @@ export class LiteVnaClient {
     this.abortFlag = true;
   }
 
-  async connect(filterLiteVnaOnly = false): Promise<DeviceInfo> {
+  async connect(): Promise<DeviceInfo> {
     if (!isWebSerialSupported()) {
       throw new Error('Web Serial API is not supported in this browser. Use Chrome, Edge, Brave, or Arc.');
     }
-    const options: SerialPortRequestOptions = filterLiteVnaOnly
-      ? { filters: [{ usbVendorId: 0x04b4, usbProductId: 0x0008 }] }
-      : { filters: [{ usbVendorId: 0x04b4, usbProductId: 0x0008 }, { usbVendorId: 0x0483, usbProductId: 0x5740 }] };
 
-    const port = await navigator.serial.requestPort(options);
+    const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200, bufferSize: 16384 });
     await port.setSignals({ dataTerminalReady: true, requestToSend: true });
 

@@ -354,7 +354,7 @@ export default function App() {
       return;
     }
     try {
-      const info = await client.connect(false);
+      const info = await client.connect();
       setDevice(info);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotFoundError') return;
