@@ -17,6 +17,7 @@ import {
   formatChannelMhz,
   formatFreqShort,
   formatImpedance,
+  formatReactanceEquiv,
   s11ToImpedance,
   s11ToSwr,
   sToLogMagDb,
@@ -86,6 +87,16 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const [search, setSearch] = useState('');
   const [bandFocusId, setBandFocusId] = useState<string>('all_bands');
   const [customZoom, setCustomZoom] = useState<[number, number] | null>(null);
+  const [maximizedChart, setMaximizedChart] = useState<'vswr' | 'rl' | 'smith' | null>(null);
+
+  useEffect(() => {
+    if (!maximizedChart) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMaximizedChart(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [maximizedChart]);
 
   const enabledBands = useMemo(() => bands.filter((b) => b.enabled), [bands]);
 
@@ -236,6 +247,15 @@ export const CompareView: React.FC<CompareViewProps> = ({
   }, [comparedItems, focusFreqHz]);
 
   const bestMarkerSwr = markerRankings.find((r) => r.inRange)?.swr ?? 0;
+
+  const matchedQuickChannel = useMemo(
+    () => quickFreqs.find((qf) => Math.abs(qf.freqHz - focusFreqHz) < 500) ?? null,
+    [quickFreqs, focusFreqHz]
+  );
+
+  const toggleMaximize = (chart: 'vswr' | 'rl' | 'smith') => {
+    setMaximizedChart((prev) => (prev === chart ? null : chart));
+  };
 
   // Per-band stats across all compared antennas
   const bandComparison = useMemo(() => {
@@ -553,127 +573,201 @@ export const CompareView: React.FC<CompareViewProps> = ({
           </div>
         )}
 
-        {/* Multi-Antenna Overlay Charts */}
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-          <div className="h-[300px]">
-            <FrequencyChart
-              kind="vswr"
-              traces={traces}
-              bands={bands}
-              markers={[]}
-              showBands={showBands}
-              showChannels={showChannels}
-              dark={dark}
-              xRange={activeXRange}
-              focusFreqHz={focusFreqHz}
-              onSelectFreq={setMarkerFreq}
-              onZoomRange={(a, b) => setCustomZoom([a, b])}
-            />
-          </div>
-          <div className="h-[300px]">
-            <FrequencyChart
-              kind="rl"
-              traces={traces}
-              bands={bands}
-              markers={[]}
-              showBands={showBands}
-              showChannels={showChannels}
-              dark={dark}
-              xRange={activeXRange}
-              focusFreqHz={focusFreqHz}
-              onSelectFreq={setMarkerFreq}
-              onZoomRange={(a, b) => setCustomZoom([a, b])}
-            />
-          </div>
-          <div className="h-[300px] xl:col-span-2">
-            <SmithChart
-              traces={traces}
-              bands={bands}
-              markers={[]}
-              showBands={false}
-              showChannels={false}
-              dark={dark}
-              xRange={activeXRange}
-              focusFreqHz={focusFreqHz}
-              onSelectFreq={setMarkerFreq}
-            />
-          </div>
-        </div>
+        {/* Multi-Antenna Overlay Charts + Channel Parameters Slot */}
+        {(() => {
+          const markerParamsPanel = (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 flex flex-col min-h-[300px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Channel Parameters
+                  </h3>
+                  {matchedQuickChannel && (
+                    <span className="px-2 py-0.5 rounded-md bg-rose-600/20 text-rose-400 border border-rose-500/40 font-mono text-[11px] font-bold">
+                      {matchedQuickChannel.label}
+                    </span>
+                  )}
+                  <span className="text-xs font-mono font-semibold text-rose-400">
+                    {formatChannelMhz(focusFreqHz)}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-500">Click chart or channel pill</span>
+              </div>
 
-        {/* Ranked Comparison at Selected Marker Frequency */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Ranked Comparison @{' '}
-              <span className="text-rose-400 font-mono">{formatFreqShort(focusFreqHz)}</span>
-            </h3>
-            <span className="text-[11px] text-slate-500">Click any chart to move marker</span>
-          </div>
+              {markerRankings.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center text-xs text-slate-500 py-8">
+                  Select antennas on the left to compare parameters at this channel.
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800/70 mt-1">
+                  {markerRankings.map((r, idx) => (
+                    <div
+                      key={r.item.id}
+                      className={`py-2.5 px-2 rounded-lg transition-colors ${
+                        idx === 0 && r.inRange ? 'bg-emerald-500/5' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {idx === 0 && r.inRange ? (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-400 shrink-0">
+                              <Trophy className="w-3.5 h-3.5" /> #1
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                              #{idx + 1}
+                            </span>
+                          )}
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: r.item.color }}
+                          />
+                          <span className="text-xs font-semibold truncate">{r.item.label}</span>
+                        </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
-                  <th className="py-1.5 pr-2">#</th>
-                  <th className="py-1.5 px-2">Antenna</th>
-                  <th className="py-1.5 px-2 text-right">SWR</th>
-                  <th className="py-1.5 px-2 text-right">Δ vs Best</th>
-                  <th className="py-1.5 px-2 text-right">Return Loss</th>
-                  <th className="py-1.5 px-2 text-right">Reflected</th>
-                  <th className="py-1.5 px-2 text-right">Mismatch Loss</th>
-                  <th className="py-1.5 pl-2 text-right">Impedance</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70 font-mono">
-                {markerRankings.map((r, idx) => (
-                  <tr
-                    key={r.item.id}
-                    className={idx === 0 && r.inRange ? 'bg-emerald-500/5' : ''}
-                  >
-                    <td className="py-1.5 pr-2 font-sans">
-                      {idx === 0 && r.inRange ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
-                          <Trophy className="w-3.5 h-3.5" /> 1
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">{idx + 1}</span>
-                      )}
-                    </td>
-                    <td className="py-1.5 px-2 font-sans">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: r.item.color }}
-                        />
-                        <span className="font-semibold">{r.item.label}</span>
+                        {r.inRange ? (
+                          <div className="flex items-baseline gap-2 font-mono shrink-0">
+                            <span className={`text-sm font-bold ${swrTextColor(r.swr)}`}>
+                              SWR {r.swr.toFixed(2)}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {idx === 0 ? 'best' : `+${(r.swr - bestMarkerSwr).toFixed(2)}`}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-500">out of sweep</span>
+                        )}
                       </div>
-                    </td>
-                    {r.inRange && r.z ? (
-                      <>
-                        <td className={`py-1.5 px-2 text-right font-bold ${swrTextColor(r.swr)}`}>
-                          {r.swr.toFixed(2)}
-                        </td>
-                        <td className="py-1.5 px-2 text-right text-slate-500">
-                          {idx === 0 ? 'best' : `+${(r.swr - bestMarkerSwr).toFixed(2)}`}
-                        </td>
-                        <td className="py-1.5 px-2 text-right">{r.rlDb.toFixed(1)} dB</td>
-                        <td className="py-1.5 px-2 text-right">{r.reflPct.toFixed(1)}%</td>
-                        <td className="py-1.5 px-2 text-right">{r.mlDb.toFixed(2)} dB</td>
-                        <td className="py-1.5 pl-2 text-right text-slate-400">
-                          {formatImpedance(r.z)}
-                        </td>
-                      </>
-                    ) : (
-                      <td colSpan={6} className="py-1.5 px-2 text-right text-slate-500 font-sans">
-                        out of sweep range
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+
+                      {r.inRange && r.z && (
+                        <div className="mt-1.5 pl-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-400">
+                          <span>
+                            RL <b className="text-slate-200">{r.rlDb.toFixed(1)} dB</b>
+                          </span>
+                          <span>
+                            Refl <b className="text-slate-200">{r.reflPct.toFixed(1)}%</b>
+                          </span>
+                          <span>
+                            Loss <b className="text-slate-200">{r.mlDb.toFixed(2)} dB</b>
+                          </span>
+                          <span>
+                            Z <b className="text-slate-200">{formatImpedance(r.z)}</b>
+                          </span>
+                          <span className="text-slate-500">
+                            ({formatReactanceEquiv(focusFreqHz, r.z.im)})
+                          </span>
+                        </div>
+                      )}
+                      {r.item.notes && (
+                        <div className="mt-1 pl-6 text-[11px] text-slate-500 truncate">
+                          {r.item.notes}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+
+          if (maximizedChart) {
+            return (
+              <div className="space-y-3">
+                <div className="h-[64vh] min-h-[440px]">
+                  {maximizedChart === 'smith' ? (
+                    <SmithChart
+                      traces={traces}
+                      bands={bands}
+                      markers={[]}
+                      showBands={false}
+                      showChannels={false}
+                      dark={dark}
+                      xRange={activeXRange}
+                      focusFreqHz={focusFreqHz}
+                      onSelectFreq={setMarkerFreq}
+                      isMaximized
+                      onToggleMaximize={() => toggleMaximize('smith')}
+                    />
+                  ) : (
+                    <FrequencyChart
+                      kind={maximizedChart}
+                      traces={traces}
+                      bands={bands}
+                      markers={[]}
+                      showBands={showBands}
+                      showChannels={showChannels}
+                      dark={dark}
+                      xRange={activeXRange}
+                      focusFreqHz={focusFreqHz}
+                      onSelectFreq={setMarkerFreq}
+                      onZoomRange={(a, b) => setCustomZoom([a, b])}
+                      isMaximized
+                      onToggleMaximize={() => toggleMaximize(maximizedChart)}
+                    />
+                  )}
+                </div>
+                {markerParamsPanel}
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                <div className="h-[300px]">
+                  <FrequencyChart
+                    kind="vswr"
+                    traces={traces}
+                    bands={bands}
+                    markers={[]}
+                    showBands={showBands}
+                    showChannels={showChannels}
+                    dark={dark}
+                    xRange={activeXRange}
+                    focusFreqHz={focusFreqHz}
+                    onSelectFreq={setMarkerFreq}
+                    onZoomRange={(a, b) => setCustomZoom([a, b])}
+                    onToggleMaximize={() => toggleMaximize('vswr')}
+                  />
+                </div>
+                <div className="h-[300px]">
+                  <FrequencyChart
+                    kind="rl"
+                    traces={traces}
+                    bands={bands}
+                    markers={[]}
+                    showBands={showBands}
+                    showChannels={showChannels}
+                    dark={dark}
+                    xRange={activeXRange}
+                    focusFreqHz={focusFreqHz}
+                    onSelectFreq={setMarkerFreq}
+                    onZoomRange={(a, b) => setCustomZoom([a, b])}
+                    onToggleMaximize={() => toggleMaximize('rl')}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
+                <div className="xl:col-span-5 h-[300px]">
+                  <SmithChart
+                    traces={traces}
+                    bands={bands}
+                    markers={[]}
+                    showBands={false}
+                    showChannels={false}
+                    dark={dark}
+                    xRange={activeXRange}
+                    focusFreqHz={focusFreqHz}
+                    onSelectFreq={setMarkerFreq}
+                    onToggleMaximize={() => toggleMaximize('smith')}
+                  />
+                </div>
+                <div className="xl:col-span-7">{markerParamsPanel}</div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Per-Band Summary & Channel Heatmap Matrices */}
         {bandComparison.map(({ band, perAnt }) => {

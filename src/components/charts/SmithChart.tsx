@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   findNearestPoint,
   formatFreqShort,
@@ -25,6 +26,8 @@ interface SmithChartProps {
   xRange?: [number, number] | null;
   focusFreqHz?: number | null;
   onSelectFreq?: (freqHz: number) => void;
+  isMaximized?: boolean;
+  onToggleMaximize?: () => void;
 }
 
 export const SmithChart: React.FC<SmithChartProps> = ({
@@ -39,6 +42,8 @@ export const SmithChart: React.FC<SmithChartProps> = ({
   xRange = null,
   focusFreqHz = null,
   onSelectFreq,
+  isMaximized = false,
+  onToggleMaximize,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -326,12 +331,28 @@ export const SmithChart: React.FC<SmithChartProps> = ({
       ref={wrapRef}
       className="relative w-full h-full min-h-[240px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] overflow-hidden select-none"
     >
-      <div className="absolute top-2.5 left-3 z-10 flex items-center gap-2 pointer-events-none">
-        <span className="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-200">
-          S11 Smith Chart
-        </span>
-        <span className="text-[11px] font-mono text-emerald-500/80">1.5</span>
-        <span className="text-[11px] font-mono text-amber-500/80">2.0</span>
+      <div className="absolute top-2 left-3 right-3 z-10 flex items-center justify-between gap-2 pointer-events-none">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-200">
+            S11 Smith Chart
+          </span>
+          <span className="text-[11px] font-mono text-emerald-500/80">1.5</span>
+          <span className="text-[11px] font-mono text-amber-500/80">2.0</span>
+        </div>
+
+        {onToggleMaximize && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleMaximize();
+            }}
+            title={isMaximized ? 'Restore normal size (Esc)' : 'Maximize chart'}
+            className="pointer-events-auto p-1 rounded-md border border-slate-300/70 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 text-slate-500 dark:text-slate-400 hover:text-sky-500 dark:hover:text-sky-400 hover:border-sky-500/60 cursor-pointer transition-colors"
+          >
+            {isMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        )}
       </div>
 
       {hoverPt && z && (

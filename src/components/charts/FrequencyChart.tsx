@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   cAbs,
   findNearestPoint,
@@ -37,6 +38,8 @@ interface FrequencyChartProps {
   focusFreqHz?: number | null;
   onSelectFreq?: (freqHz: number) => void;
   onZoomRange?: (startHz: number, stopHz: number) => void;
+  isMaximized?: boolean;
+  onToggleMaximize?: () => void;
 }
 
 const CHART_META: Record<FreqChartKind, { title: string; unit: string; colorDark: string; colorLight: string }> = {
@@ -95,6 +98,8 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
   focusFreqHz = null,
   onSelectFreq,
   onZoomRange,
+  isMaximized = false,
+  onToggleMaximize,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -587,36 +592,52 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
           )}
         </div>
 
-        {primaryHover && (
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
-            <span className="text-sky-400 font-semibold">{formatFreqShort(primaryHover.freq)}</span>
-            {' · '}
-            SWR {s11ToSwr(primaryHover.s11).toFixed(2)}
-            {' · '}
-            {sToLogMagDb(primaryHover.s11).toFixed(1)} dB
-            {' · '}
-            {formatImpedance(s11ToImpedance(primaryHover.s11))}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5 ml-auto">
+          {primaryHover && (
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
+              <span className="text-sky-400 font-semibold">{formatFreqShort(primaryHover.freq)}</span>
+              {' · '}
+              SWR {s11ToSwr(primaryHover.s11).toFixed(2)}
+              {' · '}
+              {sToLogMagDb(primaryHover.s11).toFixed(1)} dB
+              {' · '}
+              {formatImpedance(s11ToImpedance(primaryHover.s11))}
+            </span>
+          )}
 
-        {isMulti && hoverFreq !== null && (
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
-            <span className="text-sky-400 font-semibold">{formatFreqShort(hoverFreq)}</span>
-            {effectiveTraces.map((tr) => {
-              if (!tr.points.length || hoverFreq < tr.points[0].freq || hoverFreq > tr.points[tr.points.length - 1].freq)
-                return null;
-              const p = findNearestPoint(tr.points, hoverFreq);
-              if (!p) return null;
-              const v = pointValue(p, kind);
-              return (
-                <span key={tr.id} className="inline-flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: tr.color }} />
-                  <span>{kind === 'vswr' ? v.toFixed(2) : `${v.toFixed(1)}${meta.unit}`}</span>
-                </span>
-              );
-            })}
-          </div>
-        )}
+          {isMulti && hoverFreq !== null && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
+              <span className="text-sky-400 font-semibold">{formatFreqShort(hoverFreq)}</span>
+              {effectiveTraces.map((tr) => {
+                if (!tr.points.length || hoverFreq < tr.points[0].freq || hoverFreq > tr.points[tr.points.length - 1].freq)
+                  return null;
+                const p = findNearestPoint(tr.points, hoverFreq);
+                if (!p) return null;
+                const v = pointValue(p, kind);
+                return (
+                  <span key={tr.id} className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: tr.color }} />
+                    <span>{kind === 'vswr' ? v.toFixed(2) : `${v.toFixed(1)}${meta.unit}`}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {onToggleMaximize && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleMaximize();
+              }}
+              title={isMaximized ? 'Restore normal size (Esc)' : 'Maximize chart'}
+              className="pointer-events-auto p-1 rounded-md border border-slate-300/70 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/80 text-slate-500 dark:text-slate-400 hover:text-sky-500 dark:hover:text-sky-400 hover:border-sky-500/60 cursor-pointer transition-colors"
+            >
+              {isMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </button>
+          )}
+        </div>
       </div>
 
       <canvas

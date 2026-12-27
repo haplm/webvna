@@ -133,6 +133,7 @@ export default function App() {
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
   const [selectedCharts, setSelectedCharts] = useState<ChartId[]>(loadInitialCharts);
   const [chartsPopoverOpen, setChartsPopoverOpen] = useState(false);
+  const [maximizedChart, setMaximizedChart] = useState<ChartId | null>(null);
 
   const [sweepCfg, setSweepCfg] = useState<SweepConfig>(() =>
     loadJson('lv_sweep_cfg', {
@@ -219,6 +220,18 @@ export default function App() {
     () => localStorage.setItem('lv_charts_v1', JSON.stringify(selectedCharts)),
     [selectedCharts]
   );
+  useEffect(() => {
+    if (!maximizedChart) return;
+    if (!selectedCharts.includes(maximizedChart)) {
+      setMaximizedChart(null);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMaximizedChart(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [maximizedChart, selectedCharts]);
   useEffect(() => localStorage.setItem('lv_sweep_cfg', JSON.stringify(sweepCfg)), [sweepCfg]);
   useEffect(() => localStorage.setItem('lv_delay_ps', JSON.stringify(delayPs)), [delayPs]);
   useEffect(() => localStorage.setItem('lv_sol_cal', JSON.stringify(calibration)), [calibration]);
@@ -503,6 +516,12 @@ export default function App() {
   };
 
   const renderChart = (id: ChartId) => {
+    const canMax = selectedCharts.length > 1 || maximizedChart !== null;
+    const isMax = maximizedChart === id;
+    const onToggleMax = canMax
+      ? () => setMaximizedChart((prev) => (prev === id ? null : id))
+      : undefined;
+
     if (id === 'smith') {
       return (
         <SmithChart
@@ -516,6 +535,8 @@ export default function App() {
           dark={dark}
           xRange={zoomRange}
           onSelectFreq={snapMarker1}
+          isMaximized={isMax}
+          onToggleMaximize={onToggleMax}
         />
       );
     }
@@ -533,14 +554,18 @@ export default function App() {
         xRange={zoomRange}
         onSelectFreq={snapMarker1}
         onZoomRange={(a, b) => setZoomRange([a, b])}
+        isMaximized={isMax}
+        onToggleMaximize={onToggleMax}
       />
     );
   };
 
+  const visibleCharts = maximizedChart ? [maximizedChart] : selectedCharts;
+
   const gridClass =
-    selectedCharts.length === 1
+    visibleCharts.length === 1
       ? 'grid-cols-1 grid-rows-1'
-      : selectedCharts.length === 2
+      : visibleCharts.length === 2
         ? 'grid-cols-1 md:grid-cols-2 grid-rows-1'
         : 'grid-cols-1 md:grid-cols-2 md:grid-rows-2';
 
@@ -978,11 +1003,11 @@ export default function App() {
           )}
 
           <section ref={chartsSectionRef} className={`flex-1 min-w-0 min-h-0 grid gap-3 ${gridClass}`}>
-            {selectedCharts.map((cid, idx) => (
+            {visibleCharts.map((cid, idx) => (
               <div
                 key={cid}
                 className={`min-w-0 min-h-0 ${
-                  selectedCharts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
+                  visibleCharts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
                 }`}
               >
                 {renderChart(cid)}
