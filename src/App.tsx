@@ -1,0 +1,695 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Battery,
+  Bookmark,
+  Download,
+  Layers,
+  Moon,
+  PanelLeft,
+  Play,
+  RefreshCw,
+  Sliders,
+  Square,
+  Sun,
+  Upload,
+  Usb,
+  Wrench,
+} from 'lucide-react';
+import { BandStatsSidebar } from './components/BandStatsSidebar';
+import { CalibrationModal } from './components/CalibrationModal';
+import { FrequencyChart, type FreqChartKind } from './components/charts/FrequencyChart';
+import { SmithChart } from './components/charts/SmithChart';
+import {
+  RFCatalogModal,
+  type CatalogModalTab,
+  type CustomBandSet,
+  type CustomMarkerSet,
+} from './components/RFCatalogModal';
+import { SweepSettingsModal } from './components/SweepSettingsModal';
+import {
+  bandFromRfSet,
+  getRfSet,
+  summarizeBandsShort,
+  type RFRegion,
+} from './rf/catalog';
+import { makeDemoSweep } from './rf/demoData';
+import {
+  applySolCalibration,
+  computeBandStats,
+  exportTouchstoneS1P,
+  formatFreqShort,
+  parseTouchstone,
+  type MarkerBand,
+  type SolCalibration,
+  type StandaloneMarker,
+  type SweepPoint,
+} from './rf/math';
+import {
+  LiteVnaClient,
+  isWebSerialSupported,
+  type DeviceInfo,
+  type SweepConfig,
+} from './vna/protocol';
+
+type ChartId = 'smith' | FreqChartKind;
+
+const DEFAULT_BANDS = (): MarkerBand[] => {
+  const o4_51 = getRfSet('o4_51g');
+  const o4_58 = getRfSet('o4_58g');
+  return [o4_51, o4_58].filter(Boolean).map((s) => bandFromRfSet(s!));
+};
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+const LAYOUT_PRESETS: { id: string; label: string; charts: ChartId[] }[] = [
+  { id: '3', label: '3 (O4)', charts: ['smith', 'rl', 'vswr'] },
+  { id: '4', label: '4 (All)', charts: ['smith', 'rl', 'vswr', 's21'] },
+  { id: '2', label: '2 (SWR+RL)', charts: ['rl', 'vswr'] },
+  { id: '1', label: '1 (VSWR)', charts: ['vswr'] },
+];
+
+export default function App() {
+  const vnaRef = useRef<LiteVnaClient | null>(null);
+  if (!vnaRef.current) vnaRef.current = new LiteVnaClient();
+
+  const [dark, setDark] = useState<boolean>(() => loadJson('lv_dark', true));
+  const [region, setRegion] = useState<RFRegion>(() => loadJson<RFRegion>('lv_region', 'EU'));
+  const [bands, setBands] = useState<MarkerBand[]>(() => loadJson('lv_bands_v1', DEFAULT_BANDS()));
+  const [markers, setMarkers] = useState<StandaloneMarker[]>(() => loadJson('lv_markers_v1', []));
+  const [customBandSets, setCustomBandSets] = useState<CustomBandSet[]>(() =>
+    loadJson('lv_custom_bands_v1', [])
+  );
+  const [customMarkerSets, setCustomMarkerSets] = useState<CustomMarkerSet[]>(() =>
+    loadJson('lv_custom_markers_v1', [])
+  );
+  const [showBands, setShowBands] = useState<boolean>(() => loadJson('lv_show_bands', true));
+  const [showChannels, setShowChannels] = useState<boolean>(() => loadJson('lv_show_channels', true));
+  const [showSidebar, setShowSidebar] = useState<boolean>(true);
+  const [layoutId, setLayoutId] = useState<string>(() => loadJson('lv_layout', '3'));
+
+  const [sweepCfg, setSweepCfg] = useState<SweepConfig>(() =>
+    loadJson('lv_sweep_cfg', {
+      startHz: 4_500_000_000,
+      stopHz: 6_000_000_000,
+      points: 201,
+      average: 2,
+      txPower: 3,
+    })
+  );
+
+  const [rawPoints, setRawPoints] = useState<SweepPoint[]>(() =>
+    makeDemoSweep(4_500_000_000, 6_000_000_000, 301)
+  );
+  const [dataSourceLabel, setDataSourceLabel] = useState<string>('Demo: DJI O4 Antenna');
+  const [referencePoints, setReferencePoints] = useState<SweepPoint[] | null>(null);
+
+  const [calibration, setCalibration] = useState<SolCalibration | null>(() =>
+    loadJson('lv_sol_cal', null)
+  );
+  const [useBrowserCal, setUseBrowserCal] = useState<boolean>(() =>
+    loadJson('lv_use_browser_cal', false)
+  );
+
+  const [device, setDevice] = useState<DeviceInfo | null>(null);
+  const [sweeping, setSweeping] = useState<boolean>(false);
+  const [continuous, setContinuous] = useState<boolean>(false);
+  const continuousRef = useRef(false);
+  const [progress, setProgress] = useState<number>(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Modals
+  const [catalogModal, setCatalogModal] = useState<{ open: boolean; tab: CatalogModalTab }>({
+    open: false,
+    tab: 'bands',
+  });
+  const [sweepModalOpen, setSweepModalOpen] = useState(false);
+  const [calModalOpen, setCalModalOpen] = useState(false);
+
+  // PWA install prompt
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    localStorage.setItem('lv_dark', JSON.stringify(dark));
+  }, [dark]);
+
+  useEffect(() => localStorage.setItem('lv_region', JSON.stringify(region)), [region]);
+  useEffect(() => localStorage.setItem('lv_bands_v1', JSON.stringify(bands)), [bands]);
+  useEffect(() => localStorage.setItem('lv_markers_v1', JSON.stringify(markers)), [markers]);
+  useEffect(
+    () => localStorage.setItem('lv_custom_bands_v1', JSON.stringify(customBandSets)),
+    [customBandSets]
+  );
+  useEffect(
+    () => localStorage.setItem('lv_custom_markers_v1', JSON.stringify(customMarkerSets)),
+    [customMarkerSets]
+  );
+  useEffect(() => localStorage.setItem('lv_show_bands', JSON.stringify(showBands)), [showBands]);
+  useEffect(
+    () => localStorage.setItem('lv_show_channels', JSON.stringify(showChannels)),
+    [showChannels]
+  );
+  useEffect(() => localStorage.setItem('lv_layout', JSON.stringify(layoutId)), [layoutId]);
+  useEffect(() => localStorage.setItem('lv_sweep_cfg', JSON.stringify(sweepCfg)), [sweepCfg]);
+  useEffect(() => localStorage.setItem('lv_sol_cal', JSON.stringify(calibration)), [calibration]);
+  useEffect(
+    () => localStorage.setItem('lv_use_browser_cal', JSON.stringify(useBrowserCal)),
+    [useBrowserCal]
+  );
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const points = useMemo(
+    () => (useBrowserCal && calibration ? applySolCalibration(rawPoints, calibration) : rawPoints),
+    [rawPoints, useBrowserCal, calibration]
+  );
+
+  const stats = useMemo(() => computeBandStats(bands, points), [bands, points]);
+
+  const activeLayout = useMemo(
+    () => LAYOUT_PRESETS.find((l) => l.id === layoutId) ?? LAYOUT_PRESETS[0],
+    [layoutId]
+  );
+
+  const runSingleSweep = useCallback(
+    async (cfgOverride?: SweepConfig) => {
+      const cfg = cfgOverride ?? sweepCfg;
+      const client = vnaRef.current!;
+      if (!client.connected) {
+        // Offline / demo sweep regeneration
+        setRawPoints(makeDemoSweep(cfg.startHz, cfg.stopHz, cfg.points));
+        setDataSourceLabel('Demo Sweep');
+        return;
+      }
+
+      setErrorMsg(null);
+      setSweeping(true);
+      setProgress(0);
+      try {
+        do {
+          const pts = await client.sweep(cfg, (done, total, partial) => {
+            setProgress(Math.round((done / total) * 100));
+            if (partial.length >= 2) {
+              setRawPoints([...partial]);
+            }
+          });
+          if (pts.length) {
+            setRawPoints(pts);
+            setDataSourceLabel(
+              `${client.info?.name ?? 'LiteVNA'} · ${new Date().toLocaleTimeString()}`
+            );
+          }
+          const mv = await client.refreshVbat().catch(() => 0);
+          if (mv > 0 && client.info) setDevice({ ...client.info, vbatMv: mv });
+        } while (continuousRef.current && client.connected);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : String(err));
+        continuousRef.current = false;
+        setContinuous(false);
+      } finally {
+        setSweeping(false);
+        setProgress(0);
+      }
+    },
+    [sweepCfg]
+  );
+
+  const toggleConnect = async () => {
+    const client = vnaRef.current!;
+    setErrorMsg(null);
+    if (client.connected) {
+      continuousRef.current = false;
+      setContinuous(false);
+      await client.disconnect();
+      setDevice(null);
+      return;
+    }
+    try {
+      const info = await client.connect(false);
+      setDevice(info);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotFoundError') return; // user cancelled picker
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const stopSweep = () => {
+    continuousRef.current = false;
+    setContinuous(false);
+    vnaRef.current?.abort();
+  };
+
+  const toggleContinuous = () => {
+    if (continuous) {
+      stopSweep();
+    } else {
+      continuousRef.current = true;
+      setContinuous(true);
+      if (!sweeping) void runSingleSweep();
+    }
+  };
+
+  const snapMarker1 = (freqHz: number) => {
+    if (!markers.length) {
+      setMarkers([
+        {
+          id: `mk_${Date.now()}`,
+          sourceId: '',
+          name: 'M1',
+          freqHz,
+          color: '#ef4444',
+        },
+      ]);
+    } else {
+      setMarkers(markers.map((m, i) => (i === 0 ? { ...m, freqHz } : m)));
+    }
+  };
+
+  const fitSweepToBands = () => {
+    const enabled = bands.filter((b) => b.enabled && b.stopHz > b.startHz);
+    if (!enabled.length) return;
+    const lo = Math.min(...enabled.map((b) => b.startHz));
+    const hi = Math.max(...enabled.map((b) => b.stopHz));
+    const pad = Math.round((hi - lo) * 0.15);
+    const maxF = device?.maxFreqHz ?? 6_300_000_000;
+    const nextCfg: SweepConfig = {
+      ...sweepCfg,
+      startHz: Math.max(50_000, lo - pad),
+      stopHz: Math.min(maxF, hi + pad),
+    };
+    setSweepCfg(nextCfg);
+    void runSingleSweep(nextCfg);
+  };
+
+  const loadTouchstoneFile = async (file: File) => {
+    const text = await file.text();
+    const parsed = parseTouchstone(text);
+    if (!parsed.length) {
+      setErrorMsg(`Could not parse Touchstone data from ${file.name}`);
+      return;
+    }
+    setRawPoints(parsed);
+    setSweepCfg((prev) => ({
+      ...prev,
+      startHz: parsed[0].freq,
+      stopHz: parsed[parsed.length - 1].freq,
+      points: parsed.length,
+    }));
+    setDataSourceLabel(file.name);
+    setErrorMsg(null);
+  };
+
+  const handleExportS1P = () => {
+    const text = exportTouchstoneS1P(points, dataSourceLabel);
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `litevna_${Math.round(sweepCfg.startHz / 1e6)}-${Math.round(sweepCfg.stopHz / 1e6)}MHz.s1p`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const renderChart = (id: ChartId) => {
+    if (id === 'smith') {
+      return (
+        <SmithChart
+          key={id}
+          points={points}
+          referencePoints={referencePoints}
+          bands={bands}
+          markers={markers}
+          showBands={showBands}
+          showChannels={showChannels}
+          dark={dark}
+          onSelectFreq={snapMarker1}
+        />
+      );
+    }
+    return (
+      <FrequencyChart
+        key={id}
+        kind={id}
+        points={points}
+        referencePoints={referencePoints}
+        bands={bands}
+        markers={markers}
+        showBands={showBands}
+        showChannels={showChannels}
+        dark={dark}
+        onSelectFreq={snapMarker1}
+      />
+    );
+  };
+
+  const gridClass =
+    activeLayout.charts.length === 1
+      ? 'grid-cols-1 grid-rows-1'
+      : activeLayout.charts.length === 2
+        ? 'grid-cols-1 md:grid-cols-2 grid-rows-1'
+        : activeLayout.charts.length === 3
+          ? 'grid-cols-1 md:grid-cols-2 md:grid-rows-2'
+          : 'grid-cols-1 md:grid-cols-2 md:grid-rows-2';
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files?.[0];
+        if (file) void loadTouchstoneFile(file);
+      }}
+    >
+      {/* Top Action Toolbar */}
+      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 py-2 flex flex-wrap items-center gap-2">
+        {/* Brand & Sidebar toggle */}
+        <div className="flex items-center gap-2 mr-1">
+          <button
+            onClick={() => setShowSidebar((v) => !v)}
+            title="Toggle Band Match & Markers panel"
+            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+              showSidebar
+                ? 'bg-sky-600 text-white border-transparent'
+                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+          <div className="flex items-center gap-1.5">
+            <Activity className="w-4 h-4 text-sky-500" />
+            <span className="text-sm font-bold tracking-tight hidden sm:inline">LiteVNA Web</span>
+          </div>
+        </div>
+
+        {/* Connect USB */}
+        <button
+          onClick={() => void toggleConnect()}
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer transition-colors ${
+            device
+              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/25'
+              : 'bg-sky-600 text-white border-transparent hover:bg-sky-500'
+          }`}
+          title={
+            isWebSerialSupported()
+              ? 'Connect LiteVNA-64 / NanoVNA-V2 over Web Serial'
+              : 'Web Serial requires Chrome, Edge, Brave, or Arc'
+          }
+        >
+          <Usb className="w-3.5 h-3.5" />
+          <span>{device ? device.name : 'Connect USB'}</span>
+          {device && device.vbatMv > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85 ml-1">
+              <Battery className="w-3 h-3" />
+              {(device.vbatMv / 1000).toFixed(2)}V
+            </span>
+          )}
+        </button>
+
+        {/* Range Pill */}
+        <button
+          onClick={() => setSweepModalOpen(true)}
+          className="px-2.5 py-1.5 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+          title="Configure Sweep Start / Stop / Points / Averaging"
+        >
+          <Sliders className="w-3.5 h-3.5 text-sky-500" />
+          <span>
+            {formatFreqShort(sweepCfg.startHz)} – {formatFreqShort(sweepCfg.stopHz)} · {sweepCfg.points} pts
+          </span>
+        </button>
+
+        {/* Sweep controls */}
+        <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden">
+          <button
+            onClick={() => void runSingleSweep()}
+            disabled={sweeping}
+            className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-sky-600 hover:text-white disabled:opacity-40 flex items-center gap-1 cursor-pointer transition-colors"
+            title="Run single sweep"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            Sweep
+          </button>
+          <button
+            onClick={toggleContinuous}
+            disabled={!device}
+            className={`px-2 py-1.5 text-xs font-medium border-l border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer disabled:opacity-40 ${
+              continuous
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+            }`}
+            title="Continuous live sweep"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${continuous ? 'animate-spin' : ''}`} />
+            Live
+          </button>
+          {sweeping && (
+            <button
+              onClick={stopSweep}
+              className="px-2 py-1.5 text-xs font-semibold bg-rose-600 text-white border-l border-rose-500 flex items-center gap-1 cursor-pointer"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              {progress}%
+            </button>
+          )}
+        </div>
+
+        {/* Bands & Markers pills */}
+        <button
+          onClick={() => setCatalogModal({ open: true, tab: 'bands' })}
+          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+          title={bands.filter((b) => b.enabled).map((b) => b.name).join('\n') || 'Configure RF bands'}
+        >
+          <Layers className="w-3.5 h-3.5 text-amber-400" />
+          <span>Bands: {summarizeBandsShort(bands)}</span>
+        </button>
+
+        <button
+          onClick={() => setCatalogModal({ open: true, tab: 'markers' })}
+          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+        >
+          <Bookmark className="w-3.5 h-3.5 text-rose-400" />
+          <span>Markers ({markers.length})</span>
+        </button>
+
+        {/* Right group: Layout, Ref, Cal, Import/Export, Theme, PWA Install */}
+        <div className="flex items-center gap-1.5 ml-auto">
+          <div className="hidden xl:inline-flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 text-[11px]">
+            {LAYOUT_PRESETS.map((l) => (
+              <button
+                key={l.id}
+                onClick={() => setLayoutId(l.id)}
+                className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                  layoutId === l.id
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => setReferencePoints((prev) => (prev ? null : [...points]))}
+            className={`px-2 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+              referencePoints
+                ? 'border-pink-500/60 bg-pink-500/15 text-pink-400'
+                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+            title="Freeze current sweep as dashed Reference trace (or clear)"
+          >
+            {referencePoints ? 'Clear Ref' : 'Set Ref'}
+          </button>
+
+          <button
+            onClick={() => setCalModalOpen(true)}
+            className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
+              useBrowserCal && calibration
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
+                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+            title="1-Port SOL Calibration"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Cal</span>
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".s1p,.s2p,.txt"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void loadTouchstoneFile(f);
+              e.target.value = '';
+            }}
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+            title="Import Touchstone (.s1p / .s2p)"
+          >
+            <Upload className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={handleExportS1P}
+            className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+            title="Export Touchstone (.s1p)"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
+
+          {installPrompt && (
+            <button
+              onClick={async () => {
+                await installPrompt.prompt();
+                await installPrompt.userChoice;
+                setInstallPrompt(null);
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer"
+            >
+              Install App
+            </button>
+          )}
+
+          <button
+            onClick={() => setDark((d) => !d)}
+            className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+            title="Toggle light/dark theme"
+          >
+            {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Optional error / status strip */}
+      {errorMsg && (
+        <div className="shrink-0 px-4 py-1.5 text-xs bg-rose-500/15 border-b border-rose-500/30 text-rose-400 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="font-bold cursor-pointer">
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Main Workspace: Data Sidebar + Adaptive Chart Grid */}
+      <main className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
+        {showSidebar && (
+          <BandStatsSidebar
+            stats={stats}
+            markers={markers}
+            points={points}
+            onSnapMarker={snapMarker1}
+            onRemoveMarker={(id) => setMarkers((prev) => prev.filter((m) => m.id !== id))}
+            onOpenBands={() => setCatalogModal({ open: true, tab: 'bands' })}
+            onOpenMarkers={() => setCatalogModal({ open: true, tab: 'markers' })}
+          />
+        )}
+
+        <section className={`flex-1 min-w-0 min-h-0 grid gap-3 ${gridClass}`}>
+          {activeLayout.charts.map((cid, idx) => (
+            <div
+              key={cid}
+              className={`min-w-0 min-h-0 ${
+                activeLayout.charts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
+              }`}
+            >
+              {renderChart(cid)}
+            </div>
+          ))}
+        </section>
+      </main>
+
+      {/* Modals */}
+      <RFCatalogModal
+        open={catalogModal.open}
+        initialTab={catalogModal.tab}
+        region={region}
+        onRegionChange={setRegion}
+        bands={bands}
+        onBandsChange={setBands}
+        markers={markers}
+        onMarkersChange={setMarkers}
+        customBandSets={customBandSets}
+        onSaveCustomBandSet={(name, bs) =>
+          setCustomBandSets((prev) => [
+            ...prev,
+            { id: `custom:${name}_${Date.now()}`, name, bands: bs },
+          ])
+        }
+        onDeleteCustomBandSet={(id) => {
+          setCustomBandSets((prev) => prev.filter((c) => c.id !== id));
+          setBands((prev) => prev.filter((b) => b.sourceId !== id));
+        }}
+        customMarkerSets={customMarkerSets}
+        onSaveCustomMarkerSet={(name, ms) =>
+          setCustomMarkerSets((prev) => [
+            ...prev,
+            { id: `custom:${name}_${Date.now()}`, name, markers: ms },
+          ])
+        }
+        onDeleteCustomMarkerSet={(id) => {
+          setCustomMarkerSets((prev) => prev.filter((c) => c.id !== id));
+          setMarkers((prev) => prev.filter((m) => m.sourceId !== id));
+        }}
+        showBands={showBands}
+        onShowBandsChange={setShowBands}
+        showChannels={showChannels}
+        onShowChannelsChange={setShowChannels}
+        points={points}
+        onFitSweepToBands={fitSweepToBands}
+        onClose={() => setCatalogModal((prev) => ({ ...prev, open: false }))}
+      />
+
+      <SweepSettingsModal
+        open={sweepModalOpen}
+        config={sweepCfg}
+        maxFreqHz={device?.maxFreqHz ?? 6_300_000_000}
+        region={region}
+        connected={Boolean(device)}
+        onApply={(cfg, startNow) => {
+          setSweepCfg(cfg);
+          if (startNow) void runSingleSweep(cfg);
+        }}
+        onClose={() => setSweepModalOpen(false)}
+      />
+
+      <CalibrationModal
+        open={calModalOpen}
+        connected={Boolean(device)}
+        calibration={calibration}
+        useBrowserCal={useBrowserCal}
+        onUseBrowserCalChange={setUseBrowserCal}
+        onSaveCalibration={setCalibration}
+        onMeasureStandard={async () => {
+          const client = vnaRef.current!;
+          return client.sweep(sweepCfg);
+        }}
+        onClose={() => setCalModalOpen(false)}
+      />
+    </div>
+  );
+}
