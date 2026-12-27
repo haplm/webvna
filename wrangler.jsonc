@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "litevna-web",
+  "account_id": "49d7c9a24b5b507e2999abaa75b34a61",
   "compatibility_date": "2026-12-27",
   "assets": {
     "directory": "./dist",
@@ -9,7 +10,8 @@
   "routes": [
     {
       "pattern": "litevna-web.hapl.cz",
-      "custom_domain": true
+      "custom_domain": true,
+      "zone_name": "hapl.cz"
     }
   ],
   "observability": {
