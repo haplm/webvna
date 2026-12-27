@@ -3,15 +3,18 @@ import {
   Activity,
   Battery,
   Bookmark,
+  Cable,
   Camera,
   Clock,
   Download,
+  Filter,
   GitCompareArrows,
   Layers,
   LayoutGrid,
   Moon,
   PanelLeft,
   Play,
+  Radio,
   RefreshCw,
   RotateCcw,
   Save,
@@ -23,8 +26,10 @@ import {
   Wrench,
 } from 'lucide-react';
 import { BandStatsSidebar } from './components/BandStatsSidebar';
+import { CableView } from './components/CableView';
 import { CalibrationModal } from './components/CalibrationModal';
 import { CompareView } from './components/CompareView';
+import { FilterChokeView } from './components/FilterChokeView';
 import { FrequencyChart, type FreqChartKind } from './components/charts/FrequencyChart';
 import { SmithChart } from './components/charts/SmithChart';
 import {
@@ -35,6 +40,7 @@ import {
 } from './components/RFCatalogModal';
 import { SaveAntennaModal } from './components/SaveAntennaModal';
 import { SweepSettingsModal } from './components/SweepSettingsModal';
+import { TuneView } from './components/TuneView';
 import {
   bandFromRfSet,
   getRfSet,
@@ -69,7 +75,7 @@ import {
 } from './vna/protocol';
 
 type ChartId = 'smith' | FreqChartKind;
-type ViewMode = 'analyzer' | 'compare';
+type ViewMode = 'analyzer' | 'tune' | 'cable' | 'filter' | 'compare';
 
 const DEFAULT_BANDS = (): MarkerBand[] => {
   const o4_51 = getRfSet('o4_51g');
@@ -150,6 +156,7 @@ export default function App() {
   );
   const [dataSourceLabel, setDataSourceLabel] = useState<string>('Demo: DJI O4 Antenna');
   const [referencePoints, setReferencePoints] = useState<SweepPoint[] | null>(null);
+  const [thruPoints, setThruPoints] = useState<SweepPoint[] | null>(null);
 
   // Electrical delay (ps) & chart zoom
   const [delayPs, setDelayPs] = useState<number>(() => loadJson('lv_delay_ps', 0));
@@ -269,19 +276,21 @@ export default function App() {
   };
 
   const runSingleSweep = useCallback(
-    async (cfgOverride?: SweepConfig) => {
+    async (cfgOverride?: SweepConfig): Promise<SweepPoint[]> => {
       const cfg = cfgOverride ?? sweepCfg;
       const client = vnaRef.current!;
       setZoomRange(null);
       if (!client.connected) {
-        setRawPoints(makeDemoSweep(cfg.startHz, cfg.stopHz, cfg.points));
+        const demo = makeDemoSweep(cfg.startHz, cfg.stopHz, cfg.points);
+        setRawPoints(demo);
         setDataSourceLabel('Demo Sweep');
-        return;
+        return demo;
       }
 
       setErrorMsg(null);
       setSweeping(true);
       setProgress(0);
+      let lastPts: SweepPoint[] = [];
       try {
         do {
           const pts = await client.sweep(cfg, (done, total, partial) => {
@@ -291,6 +300,7 @@ export default function App() {
             }
           });
           if (pts.length) {
+            lastPts = pts;
             setRawPoints(pts);
             setDataSourceLabel(
               `${client.info?.name ?? 'LiteVNA'} · ${new Date().toLocaleTimeString()}`
@@ -307,9 +317,31 @@ export default function App() {
         setSweeping(false);
         setProgress(0);
       }
+      return lastPts;
     },
     [sweepCfg]
   );
+
+  const runSweepWithRange = useCallback(
+    async (startHz?: number, stopHz?: number, ptsCount?: number): Promise<SweepPoint[]> => {
+      const next: SweepConfig = {
+        ...sweepCfg,
+        ...(startHz !== undefined ? { startHz } : {}),
+        ...(stopHz !== undefined ? { stopHz } : {}),
+        ...(ptsCount !== undefined ? { points: ptsCount } : {}),
+      };
+      if (startHz !== undefined || stopHz !== undefined || ptsCount !== undefined) {
+        setSweepCfg(next);
+      }
+      return runSingleSweep(next);
+    },
+    [sweepCfg, runSingleSweep]
+  );
+
+  const captureThru = useCallback(async () => {
+    const measured = device ? await runSingleSweep() : [...rawPoints];
+    if (measured.length) setThruPoints(measured);
+  }, [device, runSingleSweep, rawPoints]);
 
   const toggleConnect = async () => {
     const client = vnaRef.current!;
@@ -391,6 +423,10 @@ export default function App() {
   };
 
   const loadTouchstoneFile = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMsg(`File ${file.name} is too large (max 10 MB).`);
+      return;
+    }
     const text = await file.text();
     const parsed = parseTouchstone(text);
     if (!parsed.length) {
@@ -606,7 +642,7 @@ export default function App() {
           <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
             <button
               onClick={() => setViewMode('analyzer')}
-              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                 viewMode === 'analyzer'
                   ? 'bg-sky-600 text-white'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -615,8 +651,45 @@ export default function App() {
               Analyzer
             </button>
             <button
+              onClick={() => setViewMode('tune')}
+              title="Antenna Check & Live Acoustic Tune"
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                viewMode === 'tune'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Tune</span>
+            </button>
+            <button
+              onClick={() => setViewMode('cable')}
+              title="Cable Check (TDR & Loss) & Coax Z0 Test"
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                viewMode === 'cable'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Cable className="w-3.5 h-3.5" />
+              <span>Cable</span>
+            </button>
+            <button
+              onClick={() => setViewMode('filter')}
+              title="Filter Check & Choke / Balun Check (S21)"
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                viewMode === 'filter'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>Filter</span>
+            </button>
+            <button
               onClick={() => setViewMode('compare')}
-              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+              title="Saved Antenna Library & Side-by-Side Comparison"
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
                 viewMode === 'compare'
                   ? 'bg-sky-600 text-white'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -987,7 +1060,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content: Analyzer OR Compare */}
+      {/* Main Content: Analyzer | Tune | Cable | Filter | Compare */}
       {viewMode === 'analyzer' ? (
         <main className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
           {showSidebar && (
@@ -1015,6 +1088,42 @@ export default function App() {
             ))}
           </section>
         </main>
+      ) : viewMode === 'tune' ? (
+        <TuneView
+          points={points}
+          bands={bands}
+          showChannels={showChannels}
+          dark={dark}
+          connected={Boolean(device)}
+          sweeping={sweeping}
+          continuous={continuous}
+          onRunSweep={(s, e) => void runSweepWithRange(s, e)}
+          onToggleContinuous={toggleContinuous}
+          onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
+        />
+      ) : viewMode === 'cable' ? (
+        <CableView
+          points={points}
+          dark={dark}
+          connected={Boolean(device)}
+          sweeping={sweeping}
+          onRunSweep={runSweepWithRange}
+        />
+      ) : viewMode === 'filter' ? (
+        <FilterChokeView
+          points={points}
+          bands={bands}
+          showBands={showBands}
+          showChannels={showChannels}
+          dark={dark}
+          connected={Boolean(device)}
+          sweeping={sweeping}
+          thruPoints={thruPoints}
+          onCaptureThru={captureThru}
+          onClearThru={() => setThruPoints(null)}
+          onRunSweep={() => void runSingleSweep()}
+          onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
+        />
       ) : (
         <CompareView
           savedAntennas={savedAntennas}

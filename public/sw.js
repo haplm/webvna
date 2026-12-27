@@ -1,4 +1,4 @@
-const CACHE_NAME = 'litevna-web-v5';
+const CACHE_NAME = 'litevna-web-v6';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
