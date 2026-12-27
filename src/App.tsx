@@ -8,6 +8,7 @@ import {
   Download,
   GitCompareArrows,
   Layers,
+  LayoutGrid,
   Moon,
   PanelLeft,
   Play,
@@ -91,12 +92,26 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+const ALL_CHARTS: { id: ChartId; label: string; desc: string }[] = [
+  { id: 'smith', label: 'S11 Smith Chart', desc: 'Complex impedance & phase' },
+  { id: 'rl', label: 'S11 Return Loss (dB)', desc: 'Reflection magnitude in dB' },
+  { id: 'vswr', label: 'S11 VSWR', desc: 'Standing wave ratio (1.0–∞)' },
+  { id: 's21', label: 'S21 LogMag (dB)', desc: 'Through transmission / insertion loss' },
+];
+
 const LAYOUT_PRESETS: { id: string; label: string; charts: ChartId[] }[] = [
   { id: '3', label: '3 (O4)', charts: ['smith', 'rl', 'vswr'] },
   { id: '4', label: '4 (All)', charts: ['smith', 'rl', 'vswr', 's21'] },
   { id: '2', label: '2 (SWR+RL)', charts: ['rl', 'vswr'] },
   { id: '1', label: '1 (VSWR)', charts: ['vswr'] },
 ];
+
+function loadInitialCharts(): ChartId[] {
+  const saved = loadJson<ChartId[] | null>('lv_charts_v1', null);
+  if (saved && saved.length > 0) return saved;
+  const legacyId = loadJson<string>('lv_layout', '3');
+  return (LAYOUT_PRESETS.find((l) => l.id === legacyId) ?? LAYOUT_PRESETS[0]).charts;
+}
 
 export default function App() {
   const vnaRef = useRef<LiteVnaClient | null>(null);
@@ -116,7 +131,8 @@ export default function App() {
   const [showBands, setShowBands] = useState<boolean>(() => loadJson('lv_show_bands', true));
   const [showChannels, setShowChannels] = useState<boolean>(() => loadJson('lv_show_channels', true));
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
-  const [layoutId, setLayoutId] = useState<string>(() => loadJson('lv_layout', '3'));
+  const [selectedCharts, setSelectedCharts] = useState<ChartId[]>(loadInitialCharts);
+  const [chartsPopoverOpen, setChartsPopoverOpen] = useState(false);
 
   const [sweepCfg, setSweepCfg] = useState<SweepConfig>(() =>
     loadJson('lv_sweep_cfg', {
@@ -199,7 +215,10 @@ export default function App() {
     () => localStorage.setItem('lv_show_channels', JSON.stringify(showChannels)),
     [showChannels]
   );
-  useEffect(() => localStorage.setItem('lv_layout', JSON.stringify(layoutId)), [layoutId]);
+  useEffect(
+    () => localStorage.setItem('lv_charts_v1', JSON.stringify(selectedCharts)),
+    [selectedCharts]
+  );
   useEffect(() => localStorage.setItem('lv_sweep_cfg', JSON.stringify(sweepCfg)), [sweepCfg]);
   useEffect(() => localStorage.setItem('lv_delay_ps', JSON.stringify(delayPs)), [delayPs]);
   useEffect(() => localStorage.setItem('lv_sol_cal', JSON.stringify(calibration)), [calibration]);
@@ -225,10 +244,16 @@ export default function App() {
 
   const stats = useMemo(() => computeBandStats(bands, points), [bands, points]);
 
-  const activeLayout = useMemo(
-    () => LAYOUT_PRESETS.find((l) => l.id === layoutId) ?? LAYOUT_PRESETS[0],
-    [layoutId]
-  );
+  const toggleChart = (id: ChartId) => {
+    setSelectedCharts((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((c) => c !== id);
+      }
+      // Preserve canonical order from ALL_CHARTS
+      return ALL_CHARTS.map((c) => c.id).filter((cid) => cid === id || prev.includes(cid));
+    });
+  };
 
   const runSingleSweep = useCallback(
     async (cfgOverride?: SweepConfig) => {
@@ -513,9 +538,9 @@ export default function App() {
   };
 
   const gridClass =
-    activeLayout.charts.length === 1
+    selectedCharts.length === 1
       ? 'grid-cols-1 grid-rows-1'
-      : activeLayout.charts.length === 2
+      : selectedCharts.length === 2
         ? 'grid-cols-1 md:grid-cols-2 grid-rows-1'
         : 'grid-cols-1 md:grid-cols-2 md:grid-rows-2';
 
@@ -684,26 +709,91 @@ export default function App() {
         <div className="flex items-center gap-1.5 ml-auto">
           {viewMode === 'analyzer' && (
             <>
-              <div className="hidden 2xl:inline-flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 text-[11px]">
-                {LAYOUT_PRESETS.map((l) => (
-                  <button
-                    key={l.id}
-                    onClick={() => setLayoutId(l.id)}
-                    className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                      layoutId === l.id
-                        ? 'bg-sky-600 text-white font-semibold'
-                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {l.label}
-                  </button>
-                ))}
+              {/* Charts / Layout popover button (always visible) */}
+              <div className="relative">
+                <button
+                  onClick={() => {
+                    setChartsPopoverOpen((v) => !v);
+                    setDelayPopoverOpen(false);
+                  }}
+                  className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
+                    chartsPopoverOpen
+                      ? 'border-sky-500 bg-sky-500/15 text-sky-400'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/70'
+                  }`}
+                  title="Choose visible charts & layout"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Charts ({selectedCharts.length})</span>
+                </button>
+
+                {chartsPopoverOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setChartsPopoverOpen(false)}
+                    />
+                    <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-3 text-xs z-40">
+                      <div className="font-semibold text-slate-800 dark:text-slate-200">
+                        Visible Charts
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {LAYOUT_PRESETS.map((l) => {
+                          const isMatch =
+                            l.charts.length === selectedCharts.length &&
+                            l.charts.every((c, i) => selectedCharts[i] === c);
+                          return (
+                            <button
+                              key={l.id}
+                              onClick={() => setSelectedCharts(l.charts)}
+                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                                isMatch
+                                  ? 'bg-sky-600 text-white border-transparent'
+                                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                              }`}
+                            >
+                              {l.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="border-t border-slate-200 dark:border-slate-800 pt-2 space-y-1">
+                        {ALL_CHARTS.map((c) => {
+                          const checked = selectedCharts.includes(c.id);
+                          return (
+                            <label
+                              key={c.id}
+                              className="flex items-start gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={checked && selectedCharts.length <= 1}
+                                onChange={() => toggleChart(c.id)}
+                                className="mt-0.5 accent-sky-500"
+                              />
+                              <div>
+                                <div className="font-medium text-slate-800 dark:text-slate-200">
+                                  {c.label}
+                                </div>
+                                <div className="text-[10px] text-slate-500">{c.desc}</div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Electrical Delay popover button */}
               <div className="relative">
                 <button
-                  onClick={() => setDelayPopoverOpen((v) => !v)}
+                  onClick={() => {
+                    setDelayPopoverOpen((v) => !v);
+                    setChartsPopoverOpen(false);
+                  }}
                   className={`px-2 py-1.5 rounded-lg text-xs font-mono border flex items-center gap-1 cursor-pointer ${
                     delayPs !== 0
                       ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
@@ -888,11 +978,11 @@ export default function App() {
           )}
 
           <section ref={chartsSectionRef} className={`flex-1 min-w-0 min-h-0 grid gap-3 ${gridClass}`}>
-            {activeLayout.charts.map((cid, idx) => (
+            {selectedCharts.map((cid, idx) => (
               <div
                 key={cid}
                 className={`min-w-0 min-h-0 ${
-                  activeLayout.charts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
+                  selectedCharts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
                 }`}
               >
                 {renderChart(cid)}
