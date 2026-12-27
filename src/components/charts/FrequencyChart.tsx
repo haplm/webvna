@@ -15,16 +15,28 @@ import {
 
 export type FreqChartKind = 'vswr' | 'rl' | 's21' | 'zmag';
 
+export interface ChartTrace {
+  id: string;
+  label: string;
+  color: string;
+  points: SweepPoint[];
+  dashed?: boolean;
+}
+
 interface FrequencyChartProps {
   kind: FreqChartKind;
-  points: SweepPoint[];
-  referencePoints: SweepPoint[] | null;
+  points?: SweepPoint[];
+  referencePoints?: SweepPoint[] | null;
+  traces?: ChartTrace[]; // Multi-antenna overlay mode (takes precedence over points/referencePoints)
   bands: MarkerBand[];
   markers: StandaloneMarker[];
   showBands: boolean;
   showChannels: boolean;
   dark: boolean;
+  xRange?: [number, number] | null;
+  focusFreqHz?: number | null;
   onSelectFreq?: (freqHz: number) => void;
+  onZoomRange?: (startHz: number, stopHz: number) => void;
 }
 
 const CHART_META: Record<FreqChartKind, { title: string; unit: string; colorDark: string; colorLight: string }> = {
@@ -41,10 +53,10 @@ function pointValue(p: SweepPoint, kind: FreqChartKind): number {
   return Math.min(500, cAbs(s11ToImpedance(p.s11)));
 }
 
-function autoYRange(points: SweepPoint[], kind: FreqChartKind): [number, number] {
+function autoYRange(allPoints: SweepPoint[], kind: FreqChartKind): [number, number] {
   if (kind === 'vswr') {
-    if (!points.length) return [1.0, 3.0];
-    const maxV = Math.max(...points.map((p) => pointValue(p, kind)));
+    if (!allPoints.length) return [1.0, 3.0];
+    const maxV = Math.max(...allPoints.map((p) => pointValue(p, kind)));
     if (maxV <= 2.4) return [1.0, 2.5];
     if (maxV <= 3.0) return [1.0, 3.0];
     if (maxV <= 4.0) return [1.0, 4.0];
@@ -52,38 +64,44 @@ function autoYRange(points: SweepPoint[], kind: FreqChartKind): [number, number]
     return [1.0, 10.0];
   }
   if (kind === 'rl') {
-    if (!points.length) return [-30, 0];
-    const minV = Math.min(...points.map((p) => pointValue(p, kind)));
+    if (!allPoints.length) return [-30, 0];
+    const minV = Math.min(...allPoints.map((p) => pointValue(p, kind)));
     const lo = Math.max(-60, Math.floor(minV / 5) * 5 - 5);
     return [Math.min(-15, lo), 0];
   }
   if (kind === 's21') {
-    if (!points.length) return [-80, 0];
-    const vals = points.map((p) => pointValue(p, kind));
+    if (!allPoints.length) return [-80, 0];
+    const vals = allPoints.map((p) => pointValue(p, kind));
     const lo = Math.max(-90, Math.floor(Math.min(...vals) / 10) * 10 - 10);
     const hi = Math.min(10, Math.ceil(Math.max(...vals) / 10) * 10);
     return [lo, Math.max(lo + 20, hi)];
   }
-  if (!points.length) return [0, 150];
-  const maxZ = Math.max(...points.map((p) => pointValue(p, kind)));
+  if (!allPoints.length) return [0, 150];
+  const maxZ = Math.max(...allPoints.map((p) => pointValue(p, kind)));
   return [0, Math.min(500, Math.max(100, Math.ceil(maxZ / 25) * 25))];
 }
 
 export const FrequencyChart: React.FC<FrequencyChartProps> = ({
   kind,
-  points,
-  referencePoints,
+  points = [],
+  referencePoints = null,
+  traces,
   bands,
   markers,
   showBands,
   showChannels,
   dark,
+  xRange = null,
+  focusFreqHz = null,
   onSelectFreq,
+  onZoomRange,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 500, h: 280 });
-  const [hoverPt, setHoverPt] = useState<SweepPoint | null>(null);
+  const [hoverFreq, setHoverFreq] = useState<number | null>(null);
+  const [dragSel, setDragSel] = useState<{ x0: number; x1: number } | null>(null);
+  const dragStartRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -104,6 +122,46 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
   const padT = 32;
   const padB = 28;
 
+  const isMulti = Boolean(traces);
+  const effectiveTraces: ChartTrace[] = isMulti
+    ? traces!
+    : [
+        ...(referencePoints && referencePoints.length > 1
+          ? [
+              {
+                id: '__ref',
+                label: 'Reference',
+                color: dark ? 'rgba(244,114,182,0.7)' : 'rgba(219,39,119,0.7)',
+                points: referencePoints,
+                dashed: true,
+              },
+            ]
+          : []),
+        ...(points.length
+          ? [
+              {
+                id: '__main',
+                label: 'Live',
+                color: dark ? meta.colorDark : meta.colorLight,
+                points,
+              },
+            ]
+          : []),
+      ];
+
+  // Compute frequency span across traces (or explicit xRange)
+  let fStart = 4_500_000_000;
+  let fStop = 6_000_000_000;
+  if (xRange && xRange[1] > xRange[0]) {
+    [fStart, fStop] = xRange;
+  } else {
+    const nonEmpty = effectiveTraces.filter((t) => t.points.length > 1);
+    if (nonEmpty.length) {
+      fStart = Math.min(...nonEmpty.map((t) => t.points[0].freq));
+      fStop = Math.max(...nonEmpty.map((t) => t.points[t.points.length - 1].freq));
+    }
+  }
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -120,8 +178,6 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
     const gridCol = dark ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.18)';
     const axisCol = dark ? 'rgba(148,163,184,0.32)' : 'rgba(100,116,139,0.35)';
     const textCol = dark ? '#94a3b8' : '#64748b';
-    const traceCol = dark ? meta.colorDark : meta.colorLight;
-    const refCol = dark ? 'rgba(244,114,182,0.6)' : 'rgba(219,39,119,0.6)';
 
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size.w, size.h);
@@ -129,9 +185,13 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
     const plotW = Math.max(20, size.w - padL - padR);
     const plotH = Math.max(20, size.h - padT - padB);
 
-    const fStart = points.length ? points[0].freq : 4_500_000_000;
-    const fStop = points.length > 1 ? points[points.length - 1].freq : fStart + 1_500_000_000;
-    const [yMin, yMax] = autoYRange(points, kind);
+    const visiblePts: SweepPoint[] = [];
+    for (const tr of effectiveTraces) {
+      for (const p of tr.points) {
+        if (p.freq >= fStart && p.freq <= fStop) visiblePts.push(p);
+      }
+    }
+    const [yMin, yMax] = autoYRange(visiblePts, kind);
 
     const xOf = (f: number) => padL + ((f - fStart) / Math.max(1, fStop - fStart)) * plotW;
     const yOf = (v: number) => padT + (1 - (v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
@@ -166,7 +226,6 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
         }
         ctx.restore();
 
-        // Band label at top
         ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
         const lw = ctx.measureText(b.name).width;
         if (x1 - x0 >= Math.min(lw + 6, 36)) {
@@ -178,12 +237,11 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
       }
     }
 
-    // 2. Grid lines (Y ticks + X ticks)
+    // 2. Grid lines
     const yTicks = 6;
     ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
     for (let i = 0; i <= yTicks; i++) {
-      const frac = i / yTicks;
-      const val = yMin + frac * (yMax - yMin);
+      const val = yMin + (i / yTicks) * (yMax - yMin);
       const y = yOf(val);
       ctx.beginPath();
       ctx.moveTo(padL, y);
@@ -194,11 +252,9 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
 
       ctx.fillStyle = textCol;
       ctx.textAlign = 'right';
-      const lbl = kind === 'vswr' ? val.toFixed(2) : val.toFixed(0);
-      ctx.fillText(lbl, padL - 6, y + 3.5);
+      ctx.fillText(kind === 'vswr' ? val.toFixed(2) : val.toFixed(0), padL - 6, y + 3.5);
     }
 
-    // Reference SWR=1.5 / 2.0 thresholds
     if (kind === 'vswr') {
       for (const [thr, col] of [
         [1.5, 'rgba(34,197,94,0.45)'],
@@ -275,81 +331,75 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
       }
     }
 
-    // 4. Reference trace
-    if (referencePoints && referencePoints.length > 1) {
+    // 4. Traces
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT, plotW, plotH);
+    ctx.clip();
+
+    for (const tr of effectiveTraces) {
+      if (tr.points.length < 2) continue;
       ctx.save();
+      if (tr.dashed) ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.rect(padL, padT, plotW, plotH);
-      ctx.clip();
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      referencePoints.forEach((p, idx) => {
+      let started = false;
+      for (const p of tr.points) {
         const x = xOf(p.freq);
         const y = yOf(pointValue(p, kind));
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = refCol;
-      ctx.lineWidth = 1.5;
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = tr.dashed ? 1.5 : 2;
       ctx.stroke();
+
+      // Subtle fill only in single-trace Analyzer mode
+      if (!isMulti && !tr.dashed && tr.color.startsWith('#')) {
+        const lastX = xOf(tr.points[tr.points.length - 1].freq);
+        const firstX = xOf(tr.points[0].freq);
+        ctx.lineTo(lastX, padT + plotH);
+        ctx.lineTo(firstX, padT + plotH);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, tr.color + (dark ? '24' : '1c'));
+        grad.addColorStop(1, tr.color + '00');
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    // 5. Main live trace + subtle gradient fill
-    if (points.length > 1) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(padL, padT, plotW, plotH);
-      ctx.clip();
-
-      ctx.beginPath();
-      points.forEach((p, idx) => {
-        const x = xOf(p.freq);
-        const y = yOf(pointValue(p, kind));
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = traceCol;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Subtle fill beneath curve
-      const lastX = xOf(points[points.length - 1].freq);
-      const firstX = xOf(points[0].freq);
-      ctx.lineTo(lastX, padT + plotH);
-      ctx.lineTo(firstX, padT + plotH);
-      ctx.closePath();
-      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-      grad.addColorStop(0, traceCol + (dark ? '26' : '20'));
-      grad.addColorStop(1, traceCol + '00');
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      // Channel dots on trace
-      if (showBands && showChannels) {
-        for (const b of bands) {
-          if (!b.enabled) continue;
-          for (const ch of b.channels) {
-            if (!ch.enabled || ch.freqHz < fStart || ch.freqHz > fStop) continue;
-            const nearest = findNearestPoint(points, ch.freqHz);
-            if (!nearest) continue;
-            const x = xOf(ch.freqHz);
-            const y = yOf(pointValue(nearest, kind));
-            ctx.beginPath();
-            ctx.arc(x, y, 4, 0, Math.PI * 2);
-            ctx.fillStyle = b.color;
-            ctx.fill();
-            ctx.strokeStyle = dark ? '#020617' : '#ffffff';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-          }
+    // Channel dots on single main trace
+    const primaryPts = !isMulti ? points : [];
+    if (primaryPts.length && showBands && showChannels) {
+      for (const b of bands) {
+        if (!b.enabled) continue;
+        for (const ch of b.channels) {
+          if (!ch.enabled || ch.freqHz < fStart || ch.freqHz > fStop) continue;
+          const nearest = findNearestPoint(primaryPts, ch.freqHz);
+          if (!nearest) continue;
+          const x = xOf(ch.freqHz);
+          const y = yOf(pointValue(nearest, kind));
+          ctx.beginPath();
+          ctx.arc(x, y, 4, 0, Math.PI * 2);
+          ctx.fillStyle = b.color;
+          ctx.fill();
+          ctx.strokeStyle = dark ? '#020617' : '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
         }
       }
+    }
 
-      // Standalone markers
+    // Standalone markers on single main trace
+    if (primaryPts.length) {
       markers.forEach((m, idx) => {
         if (m.freqHz < fStart || m.freqHz > fStop) return;
-        const nearest = findNearestPoint(points, m.freqHz);
+        const nearest = findNearestPoint(primaryPts, m.freqHz);
         if (!nearest) return;
         const x = xOf(nearest.freq);
         const y = yOf(pointValue(nearest, kind));
@@ -373,14 +423,54 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
         ctx.textAlign = 'center';
         ctx.fillText(m.name || `M${idx + 1}`, x, Math.max(padT + 10, y - 17));
       });
-
-      ctx.restore();
     }
 
-    // 6. Hover crosshair
-    if (hoverPt && hoverPt.freq >= fStart && hoverPt.freq <= fStop) {
-      const x = xOf(hoverPt.freq);
-      const y = yOf(pointValue(hoverPt, kind));
+    // Focus comparison frequency line + dots on EVERY trace
+    if (focusFreqHz && focusFreqHz >= fStart && focusFreqHz <= fStop) {
+      const x = xOf(focusFreqHz);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      for (const tr of effectiveTraces) {
+        if (!tr.points.length) continue;
+        const p0 = tr.points[0].freq;
+        const p1 = tr.points[tr.points.length - 1].freq;
+        if (focusFreqHz < p0 || focusFreqHz > p1) continue;
+        const nearest = findNearestPoint(tr.points, focusFreqHz);
+        if (!nearest) continue;
+        const y = yOf(pointValue(nearest, kind));
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = tr.color;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore(); // unclip plot
+
+    // 5. Drag-to-zoom selection overlay
+    if (dragSel && Math.abs(dragSel.x1 - dragSel.x0) > 6) {
+      const xa = Math.max(padL, Math.min(dragSel.x0, dragSel.x1));
+      const xb = Math.min(padL + plotW, Math.max(dragSel.x0, dragSel.x1));
+      ctx.fillStyle = 'rgba(56,189,248,0.18)';
+      ctx.fillRect(xa, padT, xb - xa, plotH);
+      ctx.strokeStyle = 'rgba(56,189,248,0.85)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(xa, padT, xb - xa, plotH);
+    }
+
+    // 6. Hover crosshair across all traces
+    if (hoverFreq !== null && hoverFreq >= fStart && hoverFreq <= fStop && !dragSel) {
+      const x = xOf(hoverFreq);
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -391,56 +481,141 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      ctx.beginPath();
-      ctx.arc(x, y, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.strokeStyle = traceCol;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
+      for (const tr of effectiveTraces) {
+        if (!tr.points.length) continue;
+        if (hoverFreq < tr.points[0].freq || hoverFreq > tr.points[tr.points.length - 1].freq) continue;
+        const nearest = findNearestPoint(tr.points, hoverFreq);
+        if (!nearest) continue;
+        const y = yOf(pointValue(nearest, kind));
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = tr.color;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
-  }, [points, referencePoints, bands, markers, showBands, showChannels, dark, size, kind, hoverPt, meta]);
+  }, [
+    effectiveTraces,
+    bands,
+    markers,
+    showBands,
+    showChannels,
+    dark,
+    size,
+    kind,
+    hoverFreq,
+    meta,
+    fStart,
+    fStop,
+    isMulti,
+    points,
+    focusFreqHz,
+    dragSel,
+  ]);
 
-  const handlePointer = (e: React.MouseEvent<HTMLCanvasElement>, click = false) => {
-    if (!points.length) return;
+  const xToFreq = (mx: number): number | null => {
+    const plotW = Math.max(20, size.w - padL - padR);
+    if (mx < padL || mx > padL + plotW) return null;
+    return fStart + ((mx - padL) / plotW) * (fStop - fStart);
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const mx = e.clientX - rect.left;
-    const plotW = Math.max(20, size.w - padL - padR);
-    if (mx < padL || mx > padL + plotW) {
-      setHoverPt(null);
+    if (xToFreq(mx) === null) return;
+    dragStartRef.current = mx;
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    if (dragStartRef.current !== null && onZoomRange) {
+      if (Math.abs(mx - dragStartRef.current) > 8) {
+        setDragSel({ x0: dragStartRef.current, x1: mx });
+        return;
+      }
+    }
+    setHoverFreq(xToFreq(mx));
+  };
+
+  const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const startX = dragStartRef.current;
+    dragStartRef.current = null;
+
+    if (startX !== null && onZoomRange && Math.abs(mx - startX) > 12) {
+      const plotW = Math.max(20, size.w - padL - padR);
+      const xa = Math.max(padL, Math.min(startX, mx));
+      const xb = Math.min(padL + plotW, Math.max(startX, mx));
+      const fa = Math.round(fStart + ((xa - padL) / plotW) * (fStop - fStart));
+      const fb = Math.round(fStart + ((xb - padL) / plotW) * (fStop - fStart));
+      setDragSel(null);
+      if (fb > fa + 1000) onZoomRange(fa, fb);
       return;
     }
-    const fStart = points[0].freq;
-    const fStop = points[points.length - 1].freq;
-    const freq = fStart + ((mx - padL) / plotW) * (fStop - fStart);
-    const nearest = findNearestPoint(points, freq);
-    setHoverPt(nearest);
-    if (click && nearest && onSelectFreq) {
-      onSelectFreq(nearest.freq);
+
+    setDragSel(null);
+    const freq = xToFreq(mx);
+    if (freq !== null && onSelectFreq) {
+      const refPts = effectiveTraces.find((t) => !t.dashed && t.points.length)?.points ?? [];
+      const nearest = refPts.length ? findNearestPoint(refPts, freq) : null;
+      onSelectFreq(nearest ? nearest.freq : Math.round(freq));
     }
   };
+
+  // Hover readout text
+  const primaryHover =
+    !isMulti && hoverFreq !== null && points.length ? findNearestPoint(points, hoverFreq) : null;
 
   return (
     <div
       ref={wrapRef}
       className="relative w-full h-full min-h-[220px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] overflow-hidden select-none"
     >
-      <div className="absolute top-2 left-3 right-3 z-10 flex items-center justify-between pointer-events-none">
-        <span className="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-200">
-          {meta.title} {meta.unit ? `(${meta.unit})` : ''}
-        </span>
-        {hoverPt && (
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
-            <span className="text-sky-400 font-semibold">{formatFreqShort(hoverPt.freq)}</span>
-            {' · '}
-            SWR {s11ToSwr(hoverPt.s11).toFixed(2)}
-            {' · '}
-            {sToLogMagDb(hoverPt.s11).toFixed(1)} dB
-            {' · '}
-            {formatImpedance(s11ToImpedance(hoverPt.s11))}
+      <div className="absolute top-2 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold tracking-wide text-slate-700 dark:text-slate-200">
+            {meta.title} {meta.unit ? `(${meta.unit})` : ''}
           </span>
+          {onZoomRange && !hoverFreq && (
+            <span className="text-[10px] text-slate-400 hidden sm:inline">drag to zoom · click for marker</span>
+          )}
+        </div>
+
+        {primaryHover && (
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
+            <span className="text-sky-400 font-semibold">{formatFreqShort(primaryHover.freq)}</span>
+            {' · '}
+            SWR {s11ToSwr(primaryHover.s11).toFixed(2)}
+            {' · '}
+            {sToLogMagDb(primaryHover.s11).toFixed(1)} dB
+            {' · '}
+            {formatImpedance(s11ToImpedance(primaryHover.s11))}
+          </span>
+        )}
+
+        {isMulti && hoverFreq !== null && (
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/90 text-slate-100 border border-slate-700/80">
+            <span className="text-sky-400 font-semibold">{formatFreqShort(hoverFreq)}</span>
+            {effectiveTraces.map((tr) => {
+              if (!tr.points.length || hoverFreq < tr.points[0].freq || hoverFreq > tr.points[tr.points.length - 1].freq)
+                return null;
+              const p = findNearestPoint(tr.points, hoverFreq);
+              if (!p) return null;
+              const v = pointValue(p, kind);
+              return (
+                <span key={tr.id} className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: tr.color }} />
+                  <span>{kind === 'vswr' ? v.toFixed(2) : `${v.toFixed(1)}${meta.unit}`}</span>
+                </span>
+              );
+            })}
+          </div>
         )}
       </div>
 
@@ -448,9 +623,14 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
         ref={canvasRef}
         style={{ width: size.w, height: size.h }}
         className="block cursor-crosshair"
-        onMouseMove={(e) => handlePointer(e, false)}
-        onClick={(e) => handlePointer(e, true)}
-        onMouseLeave={() => setHoverPt(null)}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={() => {
+          dragStartRef.current = null;
+          setDragSel(null);
+          setHoverFreq(null);
+        }}
       />
     </div>
   );

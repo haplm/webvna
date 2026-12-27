@@ -1,0 +1,846 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  Download,
+  Layers,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
+import {
+  cAbs,
+  computeBandStats,
+  exportTouchstoneS1P,
+  findNearestPoint,
+  formatChannelMhz,
+  formatFreqShort,
+  formatImpedance,
+  s11ToImpedance,
+  s11ToSwr,
+  sToLogMagDb,
+  type BandGrade,
+  type MarkerBand,
+  type StandaloneMarker,
+  type SweepPoint,
+} from '../rf/math';
+import { formatAntennaLabel, type SavedAntenna } from '../storage/antennaDb';
+import { FrequencyChart, type ChartTrace } from './charts/FrequencyChart';
+import { SmithChart } from './charts/SmithChart';
+
+interface CompareViewProps {
+  savedAntennas: SavedAntenna[];
+  livePoints: SweepPoint[];
+  liveLabel: string;
+  bands: MarkerBand[];
+  markers: StandaloneMarker[];
+  showBands: boolean;
+  showChannels: boolean;
+  dark: boolean;
+  onSaveLive: () => void;
+  onDeleteAntenna: (id: string) => void;
+  onLoadIntoAnalyzer: (antenna: SavedAntenna) => void;
+  onOpenBandsModal: () => void;
+}
+
+function swrTextColor(swr: number): string {
+  if (swr <= 1.5) return 'text-emerald-400';
+  if (swr <= 2.0) return 'text-amber-400';
+  return 'text-rose-400';
+}
+
+function gradeBadgeClass(grade: BandGrade): string {
+  switch (grade) {
+    case 'EXCELLENT':
+      return 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40';
+    case 'GOOD':
+      return 'bg-sky-500/20 text-sky-400 border-sky-500/40';
+    case 'FAIR':
+      return 'bg-amber-500/20 text-amber-400 border-amber-500/40';
+    case 'POOR':
+      return 'bg-rose-500/20 text-rose-400 border-rose-500/40';
+    default:
+      return 'bg-slate-500/20 text-slate-400 border-slate-500/40';
+  }
+}
+
+export const CompareView: React.FC<CompareViewProps> = ({
+  savedAntennas,
+  livePoints,
+  liveLabel,
+  bands,
+  markers,
+  showBands,
+  showChannels,
+  dark,
+  onSaveLive,
+  onDeleteAntenna,
+  onLoadIntoAnalyzer,
+  onOpenBandsModal,
+}) => {
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    savedAntennas.length ? savedAntennas.slice(0, 4).map((a) => a.id) : ['__live']
+  );
+  const [includeLive, setIncludeLive] = useState<boolean>(savedAntennas.length < 2);
+  const [search, setSearch] = useState('');
+  const [bandFocusId, setBandFocusId] = useState<string>('all_bands');
+  const [customZoom, setCustomZoom] = useState<[number, number] | null>(null);
+
+  const enabledBands = useMemo(() => bands.filter((b) => b.enabled), [bands]);
+
+  // All quick-pick marker frequencies (band channels + standalone markers)
+  const quickFreqs = useMemo(() => {
+    const out: { label: string; freqHz: number; color: string }[] = [];
+    for (const b of enabledBands) {
+      for (const ch of b.channels) {
+        if (ch.enabled) out.push({ label: ch.label, freqHz: ch.freqHz, color: b.color });
+      }
+    }
+    for (const m of markers) {
+      out.push({ label: m.name, freqHz: m.freqHz, color: m.color });
+    }
+    return out;
+  }, [enabledBands, markers]);
+
+  const [focusFreqHz, setFocusFreqHz] = useState<number>(
+    () => quickFreqs[0]?.freqHz ?? 5_794_500_000
+  );
+  const [freqInputMhz, setFreqInputMhz] = useState<string>(() =>
+    Number(((quickFreqs[0]?.freqHz ?? 5_794_500_000) / 1e6).toFixed(3)).toString()
+  );
+
+  // Auto-select newly saved antennas so user sees them immediately
+  const prevCountRef = React.useRef(savedAntennas.length);
+  useEffect(() => {
+    if (savedAntennas.length > prevCountRef.current && savedAntennas[0]) {
+      setSelectedIds((prev) =>
+        prev.includes(savedAntennas[0].id) ? prev : [savedAntennas[0].id, ...prev]
+      );
+    }
+    prevCountRef.current = savedAntennas.length;
+  }, [savedAntennas]);
+
+  const setMarkerFreq = (hz: number) => {
+    setFocusFreqHz(hz);
+    setFreqInputMhz(Number((hz / 1e6).toFixed(4)).toString());
+  };
+
+  const toggleId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const filteredLibrary = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return savedAntennas;
+    return savedAntennas.filter((a) =>
+      `${a.name} #${a.unitNumber} ${a.notes}`.toLowerCase().includes(q)
+    );
+  }, [savedAntennas, search]);
+
+  // Build active comparison items (saved + optional live)
+  const comparedItems: {
+    id: string;
+    label: string;
+    unitNumber: string;
+    notes: string;
+    color: string;
+    points: SweepPoint[];
+  }[] = useMemo(() => {
+    const items: {
+      id: string;
+      label: string;
+      unitNumber: string;
+      notes: string;
+      color: string;
+      points: SweepPoint[];
+    }[] = [];
+    if (includeLive && livePoints.length) {
+      items.push({
+        id: '__live',
+        label: `Live (${liveLabel})`,
+        unitNumber: '',
+        notes: 'Current active sweep',
+        color: '#e2e8f0',
+        points: livePoints,
+      });
+    }
+    for (const a of savedAntennas) {
+      if (selectedIds.includes(a.id)) {
+        items.push({
+          id: a.id,
+          label: formatAntennaLabel(a),
+          unitNumber: a.unitNumber,
+          notes: a.notes,
+          color: a.color,
+          points: a.points,
+        });
+      }
+    }
+    return items;
+  }, [includeLive, livePoints, liveLabel, savedAntennas, selectedIds]);
+
+  const traces: ChartTrace[] = useMemo(
+    () =>
+      comparedItems.map((it) => ({
+        id: it.id,
+        label: it.label,
+        color: it.color,
+        points: it.points,
+        dashed: it.id === '__live',
+      })),
+    [comparedItems]
+  );
+
+  // Determine active X-axis zoom window from bandFocusId or drag-zoom
+  const activeXRange = useMemo<[number, number] | null>(() => {
+    if (customZoom) return customZoom;
+    if (bandFocusId === 'full') return null;
+    if (bandFocusId === 'all_bands' && enabledBands.length) {
+      const lo = Math.min(...enabledBands.map((b) => b.startHz));
+      const hi = Math.max(...enabledBands.map((b) => b.stopHz));
+      const pad = Math.round((hi - lo) * 0.15);
+      return [Math.max(50_000, lo - pad), hi + pad];
+    }
+    const found = enabledBands.find((b) => b.id === bandFocusId);
+    if (found) {
+      const pad = Math.round((found.stopHz - found.startHz) * 0.2);
+      return [Math.max(50_000, found.startHz - pad), found.stopHz + pad];
+    }
+    return null;
+  }, [customZoom, bandFocusId, enabledBands]);
+
+  // Ranked readings at exact focusFreqHz
+  const markerRankings = useMemo(() => {
+    const rows = comparedItems.map((it) => {
+      const inRange =
+        it.points.length > 0 &&
+        focusFreqHz >= it.points[0].freq &&
+        focusFreqHz <= it.points[it.points.length - 1].freq;
+      const pt = inRange ? findNearestPoint(it.points, focusFreqHz) : null;
+      if (!pt) {
+        return { item: it, inRange: false, swr: Infinity, rlDb: 0, reflPct: 0, mlDb: 0, z: null };
+      }
+      const swr = s11ToSwr(pt.s11);
+      const rlDb = sToLogMagDb(pt.s11);
+      const gamma = Math.min(0.9999, cAbs(pt.s11));
+      const reflPct = gamma * gamma * 100;
+      const mlDb = -10 * Math.log10(Math.max(1e-6, 1 - gamma * gamma));
+      const z = s11ToImpedance(pt.s11);
+      return { item: it, inRange: true, swr, rlDb, reflPct, mlDb, z };
+    });
+    rows.sort((a, b) => a.swr - b.swr);
+    return rows;
+  }, [comparedItems, focusFreqHz]);
+
+  const bestMarkerSwr = markerRankings.find((r) => r.inRange)?.swr ?? 0;
+
+  // Per-band stats across all compared antennas
+  const bandComparison = useMemo(() => {
+    const targetBands =
+      bandFocusId !== 'full' && bandFocusId !== 'all_bands'
+        ? enabledBands.filter((b) => b.id === bandFocusId)
+        : enabledBands;
+
+    return targetBands.map((band) => {
+      const perAnt = comparedItems.map((item) => {
+        const [st] = computeBandStats([band], item.points);
+        return { item, stats: st };
+      });
+      // Sort by avgSwr (in-sweep first)
+      perAnt.sort((a, b) => {
+        if (a.stats.pointsCount === 0 && b.stats.pointsCount === 0) return 0;
+        if (a.stats.pointsCount === 0) return 1;
+        if (b.stats.pointsCount === 0) return -1;
+        return a.stats.avgSwr - b.stats.avgSwr;
+      });
+      return { band, perAnt };
+    });
+  }, [enabledBands, bandFocusId, comparedItems]);
+
+  const handleExportOne = (a: SavedAntenna) => {
+    const text = exportTouchstoneS1P(a.points, formatAntennaLabel(a));
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement('a');
+    el.href = url;
+    el.download = `${a.name.replace(/\s+/g, '_')}_u${a.unitNumber || '1'}.s1p`;
+    el.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
+      {/* LEFT PANEL: Saved Antennas Library */}
+      <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 overflow-hidden">
+        <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Antenna Library ({savedAntennas.length})
+            </h2>
+            <button
+              onClick={onSaveLive}
+              className="px-2 py-1 text-xs font-semibold rounded-lg bg-sky-600 text-white hover:bg-sky-500 flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Save Live
+            </button>
+          </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by model, #unit, note..."
+              className="w-full text-xs pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+          {/* Live sweep toggle row */}
+          <label
+            className={`flex items-center justify-between gap-2 p-2 rounded-lg border cursor-pointer ${
+              includeLive
+                ? 'border-sky-500/50 bg-sky-500/10'
+                : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <input
+                type="checkbox"
+                checked={includeLive}
+                onChange={(e) => setIncludeLive(e.target.checked)}
+                className="accent-sky-500"
+              />
+              <span className="w-2.5 h-2.5 rounded-full bg-slate-300 border border-dashed border-slate-500 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">Current Live Sweep</div>
+                <div className="text-[11px] font-mono text-slate-500 truncate">{liveLabel}</div>
+              </div>
+            </div>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-slate-500">
+              dashed
+            </span>
+          </label>
+
+          {filteredLibrary.length === 0 ? (
+            <div className="text-xs text-slate-500 text-center py-8 px-3">
+              {savedAntennas.length === 0
+                ? 'No saved antennas yet. Measure an antenna and click "Save Live" to build your comparison library.'
+                : 'No antennas match this filter.'}
+            </div>
+          ) : (
+            filteredLibrary.map((a) => {
+              const checked = selectedIds.includes(a.id);
+              return (
+                <div
+                  key={a.id}
+                  className={`rounded-lg border p-2 transition-colors ${
+                    checked
+                      ? 'border-sky-500/60 bg-sky-500/10'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-1.5">
+                    <label className="flex items-start gap-2 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleId(a.id)}
+                        className="accent-sky-500 mt-0.5 shrink-0"
+                      />
+                      <span
+                        className="w-2.5 h-2.5 rounded-full mt-1 shrink-0"
+                        style={{ backgroundColor: a.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-semibold truncate">{a.name}</span>
+                          {a.unitNumber && (
+                            <span className="text-[10px] font-mono px-1.5 py-0 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold">
+                              #{a.unitNumber}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {formatFreqShort(a.startHz)}–{formatFreqShort(a.stopHz)} · min{' '}
+                          <b className={swrTextColor(a.minSwr)}>{a.minSwr.toFixed(2)}</b>
+                        </div>
+                        {a.notes && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {a.notes}
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        onClick={() => onLoadIntoAnalyzer(a)}
+                        title="Open in Analyzer"
+                        className="p-1 text-slate-400 hover:text-sky-400 cursor-pointer"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleExportOne(a)}
+                        title="Export .s1p"
+                        className="p-1 text-slate-400 hover:text-emerald-400 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSelectedIds((prev) => prev.filter((x) => x !== a.id));
+                          onDeleteAntenna(a.id);
+                        }}
+                        title="Delete from library"
+                        className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs bg-slate-50 dark:bg-slate-950/40">
+          <button
+            onClick={() => setSelectedIds(savedAntennas.map((a) => a.id))}
+            className="text-sky-500 hover:text-sky-400 cursor-pointer font-medium"
+          >
+            Select all
+          </button>
+          <button
+            onClick={() => {
+              setSelectedIds([]);
+              setIncludeLive(false);
+            }}
+            className="text-slate-500 hover:text-slate-300 cursor-pointer"
+          >
+            Clear selection
+          </button>
+        </div>
+      </aside>
+
+      {/* RIGHT WORKSPACE: Band/Marker controls + Overlay Charts + Ranked Comparison Tables */}
+      <div className="flex-1 min-w-0 h-full overflow-y-auto space-y-3 pr-1">
+        {/* Band Focus & Comparison Marker Bar */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-slate-500 font-semibold mr-1">Band View:</span>
+              <button
+                onClick={() => {
+                  setBandFocusId('full');
+                  setCustomZoom(null);
+                }}
+                className={`px-2.5 py-1 rounded-lg border cursor-pointer ${
+                  bandFocusId === 'full' && !customZoom
+                    ? 'bg-sky-600 text-white border-transparent font-semibold'
+                    : 'border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                Full Span
+              </button>
+              {enabledBands.length > 0 && (
+                <button
+                  onClick={() => {
+                    setBandFocusId('all_bands');
+                    setCustomZoom(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border cursor-pointer ${
+                    bandFocusId === 'all_bands' && !customZoom
+                      ? 'bg-sky-600 text-white border-transparent font-semibold'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                >
+                  All Active Bands
+                </button>
+              )}
+              {enabledBands.map((b) => (
+                <button
+                  key={b.id}
+                  onClick={() => {
+                    setBandFocusId(b.id);
+                    setCustomZoom(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer ${
+                    bandFocusId === b.id && !customZoom
+                      ? 'bg-sky-600 text-white border-transparent font-semibold'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: b.color }} />
+                  {b.name}
+                </button>
+              ))}
+              {customZoom && (
+                <button
+                  onClick={() => setCustomZoom(null)}
+                  className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Reset Zoom
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={onOpenBandsModal}
+              className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-500 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-amber-400" />
+              Change Bands
+            </button>
+          </div>
+
+          {/* Comparison Marker Selector */}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs pt-2 border-t border-slate-200 dark:border-slate-800">
+            <span className="text-rose-400 font-semibold mr-1">Compare @ Marker:</span>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                step="any"
+                value={freqInputMhz}
+                onChange={(e) => {
+                  setFreqInputMhz(e.target.value);
+                  const mhz = Number(e.target.value);
+                  if (Number.isFinite(mhz) && mhz > 0.05) setFocusFreqHz(Math.round(mhz * 1e6));
+                }}
+                className="w-24 px-2 py-1 text-xs font-mono text-right rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+              <span className="text-slate-500 font-mono text-[11px] mr-1">MHz</span>
+            </div>
+
+            {quickFreqs.map((qf) => {
+              const active = Math.abs(qf.freqHz - focusFreqHz) < 500;
+              return (
+                <button
+                  key={qf.label + qf.freqHz}
+                  onClick={() => setMarkerFreq(qf.freqHz)}
+                  className={`px-2 py-0.5 rounded-md font-mono text-[11px] border cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-rose-600 text-white border-transparent font-semibold'
+                      : 'border-slate-300 dark:border-slate-700 hover:border-rose-400'
+                  }`}
+                >
+                  {qf.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Trace Legend */}
+        {comparedItems.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            {comparedItems.map((it) => (
+              <span
+                key={it.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+              >
+                <span
+                  className="w-3 h-1.5 rounded-full"
+                  style={{ backgroundColor: it.color }}
+                />
+                <span className="font-medium">{it.label}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Multi-Antenna Overlay Charts */}
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          <div className="h-[300px]">
+            <FrequencyChart
+              kind="vswr"
+              traces={traces}
+              bands={bands}
+              markers={[]}
+              showBands={showBands}
+              showChannels={showChannels}
+              dark={dark}
+              xRange={activeXRange}
+              focusFreqHz={focusFreqHz}
+              onSelectFreq={setMarkerFreq}
+              onZoomRange={(a, b) => setCustomZoom([a, b])}
+            />
+          </div>
+          <div className="h-[300px]">
+            <FrequencyChart
+              kind="rl"
+              traces={traces}
+              bands={bands}
+              markers={[]}
+              showBands={showBands}
+              showChannels={showChannels}
+              dark={dark}
+              xRange={activeXRange}
+              focusFreqHz={focusFreqHz}
+              onSelectFreq={setMarkerFreq}
+              onZoomRange={(a, b) => setCustomZoom([a, b])}
+            />
+          </div>
+          <div className="h-[300px] xl:col-span-2">
+            <SmithChart
+              traces={traces}
+              bands={bands}
+              markers={[]}
+              showBands={false}
+              showChannels={false}
+              dark={dark}
+              xRange={activeXRange}
+              focusFreqHz={focusFreqHz}
+              onSelectFreq={setMarkerFreq}
+            />
+          </div>
+        </div>
+
+        {/* Ranked Comparison at Selected Marker Frequency */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Ranked Comparison @{' '}
+              <span className="text-rose-400 font-mono">{formatFreqShort(focusFreqHz)}</span>
+            </h3>
+            <span className="text-[11px] text-slate-500">Click any chart to move marker</span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
+                  <th className="py-1.5 pr-2">#</th>
+                  <th className="py-1.5 px-2">Antenna</th>
+                  <th className="py-1.5 px-2 text-right">SWR</th>
+                  <th className="py-1.5 px-2 text-right">Δ vs Best</th>
+                  <th className="py-1.5 px-2 text-right">Return Loss</th>
+                  <th className="py-1.5 px-2 text-right">Reflected</th>
+                  <th className="py-1.5 px-2 text-right">Mismatch Loss</th>
+                  <th className="py-1.5 pl-2 text-right">Impedance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70 font-mono">
+                {markerRankings.map((r, idx) => (
+                  <tr
+                    key={r.item.id}
+                    className={idx === 0 && r.inRange ? 'bg-emerald-500/5' : ''}
+                  >
+                    <td className="py-1.5 pr-2 font-sans">
+                      {idx === 0 && r.inRange ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
+                          <Trophy className="w-3.5 h-3.5" /> 1
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">{idx + 1}</span>
+                      )}
+                    </td>
+                    <td className="py-1.5 px-2 font-sans">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: r.item.color }}
+                        />
+                        <span className="font-semibold">{r.item.label}</span>
+                      </div>
+                    </td>
+                    {r.inRange && r.z ? (
+                      <>
+                        <td className={`py-1.5 px-2 text-right font-bold ${swrTextColor(r.swr)}`}>
+                          {r.swr.toFixed(2)}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-slate-500">
+                          {idx === 0 ? 'best' : `+${(r.swr - bestMarkerSwr).toFixed(2)}`}
+                        </td>
+                        <td className="py-1.5 px-2 text-right">{r.rlDb.toFixed(1)} dB</td>
+                        <td className="py-1.5 px-2 text-right">{r.reflPct.toFixed(1)}%</td>
+                        <td className="py-1.5 px-2 text-right">{r.mlDb.toFixed(2)} dB</td>
+                        <td className="py-1.5 pl-2 text-right text-slate-400">
+                          {formatImpedance(r.z)}
+                        </td>
+                      </>
+                    ) : (
+                      <td colSpan={6} className="py-1.5 px-2 text-right text-slate-500 font-sans">
+                        out of sweep range
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Per-Band Summary & Channel Heatmap Matrices */}
+        {bandComparison.map(({ band, perAnt }) => {
+          const activeChannels = band.channels.filter((c) => c.enabled);
+          // Find best SWR per channel across antennas
+          const bestPerChannel = activeChannels.map((ch) => {
+            let best = Infinity;
+            for (const row of perAnt) {
+              const found = row.stats.channels.find(
+                (c) => c.label === ch.label && c.inRange
+              );
+              if (found && found.swr < best) best = found.swr;
+            }
+            return best;
+          });
+
+          return (
+            <div
+              key={band.id}
+              style={{ borderColor: band.color + '66' }}
+              className="rounded-xl border bg-white dark:bg-slate-900/70 p-3 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: band.color }}
+                  />
+                  <h3 className="text-xs font-bold">{band.name}</h3>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    ({formatFreqShort(band.startHz)} – {formatFreqShort(band.stopHz)})
+                  </span>
+                </div>
+              </div>
+
+              {/* Band Aggregate Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
+                      <th className="py-1 pr-2">Rank</th>
+                      <th className="py-1 px-2">Antenna</th>
+                      <th className="py-1 px-2 text-right">Min SWR</th>
+                      <th className="py-1 px-2 text-right">Avg SWR</th>
+                      <th className="py-1 px-2 text-right">Max SWR</th>
+                      <th className="py-1 px-2 text-right">≤ 1.5</th>
+                      <th className="py-1 px-2 text-right">≤ 2.0</th>
+                      <th className="py-1 pl-2 text-right">Grade</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70 font-mono">
+                    {perAnt.map(({ item, stats: st }, idx) => (
+                      <tr key={item.id}>
+                        <td className="py-1.5 pr-2 font-sans text-slate-500">
+                          {idx === 0 && st.pointsCount > 0 ? '🏆 1' : idx + 1}
+                        </td>
+                        <td className="py-1.5 px-2 font-sans font-semibold">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: item.color }}
+                            />
+                            {item.label}
+                          </span>
+                        </td>
+                        {st.pointsCount > 0 ? (
+                          <>
+                            <td className={`py-1.5 px-2 text-right ${swrTextColor(st.minSwr)}`}>
+                              {st.minSwr.toFixed(2)}
+                            </td>
+                            <td className={`py-1.5 px-2 text-right font-bold ${swrTextColor(st.avgSwr)}`}>
+                              {st.avgSwr.toFixed(2)}
+                            </td>
+                            <td className={`py-1.5 px-2 text-right ${swrTextColor(st.maxSwr)}`}>
+                              {st.maxSwr.toFixed(2)}
+                            </td>
+                            <td className="py-1.5 px-2 text-right">{st.pctUnder15.toFixed(0)}%</td>
+                            <td className="py-1.5 px-2 text-right">{st.pctUnder20.toFixed(0)}%</td>
+                            <td className="py-1.5 pl-2 text-right font-sans">
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${gradeBadgeClass(st.grade)}`}
+                              >
+                                {st.grade}
+                              </span>
+                            </td>
+                          </>
+                        ) : (
+                          <td colSpan={6} className="py-1.5 px-2 text-right text-slate-500 font-sans">
+                            out of sweep
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Per-Channel SWR Matrix */}
+              {activeChannels.length > 0 && (
+                <div className="overflow-x-auto pt-2 border-t border-slate-200 dark:border-slate-800/80">
+                  <div className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                    Per-Channel SWR (click channel header to inspect)
+                  </div>
+                  <table className="w-full text-[11px] text-left border-collapse font-mono">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                        <th className="py-1 pr-2 font-sans">Antenna</th>
+                        {activeChannels.map((ch) => (
+                          <th key={ch.label + ch.freqHz} className="py-1 px-1.5 text-center">
+                            <button
+                              onClick={() => setMarkerFreq(ch.freqHz)}
+                              className="hover:text-sky-400 cursor-pointer"
+                              title={formatChannelMhz(ch.freqHz)}
+                            >
+                              <div className="font-bold">{ch.label}</div>
+                              <div className="text-[10px] opacity-70">
+                                {formatChannelMhz(ch.freqHz).replace(' MHz', '')}
+                              </div>
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                      {perAnt.map(({ item, stats: st }) => (
+                        <tr key={item.id}>
+                          <td className="py-1.5 pr-2 font-sans font-medium whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: item.color }}
+                              />
+                              {item.label}
+                            </span>
+                          </td>
+                          {activeChannels.map((ch, ci) => {
+                            const cr = st.channels.find((c) => c.label === ch.label);
+                            const isBest =
+                              cr && cr.inRange && Math.abs(cr.swr - bestPerChannel[ci]) < 0.005;
+                            return (
+                              <td key={ch.label + ch.freqHz} className="py-1.5 px-1.5 text-center">
+                                {cr && cr.inRange ? (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded ${swrTextColor(cr.swr)} ${
+                                      isBest
+                                        ? 'font-bold bg-emerald-500/15 ring-1 ring-emerald-500/40'
+                                        : ''
+                                    }`}
+                                  >
+                                    {cr.swr.toFixed(2)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-500/50">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

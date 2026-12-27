@@ -11,32 +11,39 @@ import {
   type StandaloneMarker,
   type SweepPoint,
 } from '../../rf/math';
+import type { ChartTrace } from './FrequencyChart';
 
 interface SmithChartProps {
-  points: SweepPoint[];
-  referencePoints: SweepPoint[] | null;
+  points?: SweepPoint[];
+  referencePoints?: SweepPoint[] | null;
+  traces?: ChartTrace[];
   bands: MarkerBand[];
   markers: StandaloneMarker[];
   showBands: boolean;
   showChannels: boolean;
   dark: boolean;
+  xRange?: [number, number] | null;
+  focusFreqHz?: number | null;
   onSelectFreq?: (freqHz: number) => void;
 }
 
 export const SmithChart: React.FC<SmithChartProps> = ({
-  points,
-  referencePoints,
+  points = [],
+  referencePoints = null,
+  traces,
   bands,
   markers,
   showBands,
   showChannels,
   dark,
+  xRange = null,
+  focusFreqHz = null,
   onSelectFreq,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 400, h: 340 });
-  const [hoverPt, setHoverPt] = useState<SweepPoint | null>(null);
+  const [hoverPt, setHoverPt] = useState<{ label?: string; color?: string; pt: SweepPoint } | null>(null);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -50,6 +57,36 @@ export const SmithChart: React.FC<SmithChartProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  const isMulti = Boolean(traces);
+  const sliceRange = (pts: SweepPoint[]) =>
+    xRange ? pts.filter((p) => p.freq >= xRange[0] && p.freq <= xRange[1]) : pts;
+
+  const effectiveTraces: ChartTrace[] = isMulti
+    ? traces!.map((t) => ({ ...t, points: sliceRange(t.points) }))
+    : [
+        ...(referencePoints && referencePoints.length > 1
+          ? [
+              {
+                id: '__ref',
+                label: 'Reference',
+                color: dark ? 'rgba(244,114,182,0.55)' : 'rgba(219,39,119,0.55)',
+                points: sliceRange(referencePoints),
+                dashed: true,
+              },
+            ]
+          : []),
+        ...(points.length
+          ? [
+              {
+                id: '__main',
+                label: 'Live',
+                color: dark ? '#38bdf8' : '#0284c7',
+                points: sliceRange(points),
+              },
+            ]
+          : []),
+      ];
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,8 +104,6 @@ export const SmithChart: React.FC<SmithChartProps> = ({
     const gridMajor = dark ? 'rgba(148,163,184,0.28)' : 'rgba(100,116,139,0.32)';
     const gridMinor = dark ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.16)';
     const labelCol = dark ? '#94a3b8' : '#64748b';
-    const traceCol = dark ? '#38bdf8' : '#0284c7';
-    const refCol = dark ? 'rgba(244,114,182,0.55)' : 'rgba(219,39,119,0.55)';
 
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size.w, size.h);
@@ -77,19 +112,13 @@ export const SmithChart: React.FC<SmithChartProps> = ({
     const radius = Math.max(40, Math.min(size.w, size.h) / 2 - pad);
     const cx = size.w / 2;
     const cy = size.h / 2 + 6;
+    const toXY = (re: number, im: number) => ({ x: cx + re * radius, y: cy - im * radius });
 
-    const toXY = (re: number, im: number) => ({
-      x: cx + re * radius,
-      y: cy - im * radius,
-    });
-
-    // Clip to unit circle for grid
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.clip();
 
-    // Constant-resistance circles: center (r/(r+1), 0), radius 1/(r+1)
     for (const rVal of [0.2, 0.5, 1.0, 2.0, 5.0]) {
       const cr = radius / (rVal + 1);
       const ccx = cx + (rVal / (rVal + 1)) * radius;
@@ -100,7 +129,6 @@ export const SmithChart: React.FC<SmithChartProps> = ({
       ctx.stroke();
     }
 
-    // Constant-reactance arcs: center (1, 1/x), radius 1/|x|
     for (const xVal of [0.2, 0.5, 1.0, 2.0, 5.0]) {
       const xr = radius / xVal;
       for (const sgn of [1, -1]) {
@@ -112,7 +140,6 @@ export const SmithChart: React.FC<SmithChartProps> = ({
       }
     }
 
-    // Real axis
     ctx.beginPath();
     ctx.moveTo(cx - radius, cy);
     ctx.lineTo(cx + radius, cy);
@@ -120,7 +147,6 @@ export const SmithChart: React.FC<SmithChartProps> = ({
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // SWR 1.5 & 2.0 dashed rings
     for (const [swr, col] of [
       [1.5, 'rgba(34,197,94,0.32)'],
       [2.0, 'rgba(245,158,11,0.30)'],
@@ -136,82 +162,86 @@ export const SmithChart: React.FC<SmithChartProps> = ({
       ctx.restore();
     }
 
-    // Reference trace
-    if (referencePoints && referencePoints.length > 1) {
+    // Traces
+    for (const tr of effectiveTraces) {
+      if (tr.points.length < 2) continue;
       ctx.save();
-      ctx.setLineDash([5, 4]);
+      if (tr.dashed) ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      referencePoints.forEach((p, idx) => {
+      tr.points.forEach((p, idx) => {
         const pt = toXY(p.s11.re, p.s11.im);
         if (idx === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
       });
-      ctx.strokeStyle = refCol;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = tr.dashed ? 1.5 : 2;
       ctx.stroke();
       ctx.restore();
     }
 
-    // Main live trace
-    if (points.length > 1) {
-      ctx.beginPath();
-      points.forEach((p, idx) => {
-        const pt = toXY(p.s11.re, p.s11.im);
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.strokeStyle = traceCol;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Highlight active bands along the Smith trace
-      if (showBands) {
-        for (const b of bands) {
-          if (!b.enabled) continue;
-          const inB = points.filter((p) => p.freq >= b.startHz && p.freq <= b.stopHz);
-          if (inB.length > 1) {
+    // Band highlights on single main trace
+    const primaryPts = !isMulti ? sliceRange(points) : [];
+    if (primaryPts.length > 1 && showBands) {
+      const f0 = primaryPts[0].freq;
+      const f1 = primaryPts[primaryPts.length - 1].freq;
+      for (const b of bands) {
+        if (!b.enabled) continue;
+        const inB = primaryPts.filter((p) => p.freq >= b.startHz && p.freq <= b.stopHz);
+        if (inB.length > 1) {
+          ctx.beginPath();
+          inB.forEach((p, idx) => {
+            const pt = toXY(p.s11.re, p.s11.im);
+            if (idx === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.strokeStyle = b.color;
+          ctx.lineWidth = 3.2;
+          ctx.stroke();
+        }
+        if (showChannels) {
+          for (const ch of b.channels) {
+            if (!ch.enabled || ch.freqHz < f0 || ch.freqHz > f1) continue;
+            const nearest = findNearestPoint(primaryPts, ch.freqHz);
+            if (!nearest) continue;
+            const pt = toXY(nearest.s11.re, nearest.s11.im);
             ctx.beginPath();
-            inB.forEach((p, idx) => {
-              const pt = toXY(p.s11.re, p.s11.im);
-              if (idx === 0) ctx.moveTo(pt.x, pt.y);
-              else ctx.lineTo(pt.x, pt.y);
-            });
-            ctx.strokeStyle = b.color;
-            ctx.lineWidth = 3.2;
+            ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+            ctx.fillStyle = b.color;
+            ctx.fill();
+            ctx.strokeStyle = dark ? '#020617' : '#ffffff';
+            ctx.lineWidth = 1.5;
             ctx.stroke();
-          }
-          if (showChannels) {
-            for (const ch of b.channels) {
-              if (!ch.enabled) continue;
-              const f0 = points[0].freq;
-              const f1 = points[points.length - 1].freq;
-              if (ch.freqHz < f0 || ch.freqHz > f1) continue;
-              const nearest = findNearestPoint(points, ch.freqHz);
-              if (!nearest) continue;
-              const pt = toXY(nearest.s11.re, nearest.s11.im);
-              ctx.beginPath();
-              ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-              ctx.fillStyle = b.color;
-              ctx.fill();
-              ctx.strokeStyle = dark ? '#020617' : '#ffffff';
-              ctx.lineWidth = 1.5;
-              ctx.stroke();
-            }
           }
         }
       }
     }
 
+    // Focus comparison frequency dots on every trace
+    if (focusFreqHz) {
+      for (const tr of effectiveTraces) {
+        if (!tr.points.length) continue;
+        if (focusFreqHz < tr.points[0].freq || focusFreqHz > tr.points[tr.points.length - 1].freq) continue;
+        const nearest = findNearestPoint(tr.points, focusFreqHz);
+        if (!nearest) continue;
+        const pt = toXY(nearest.s11.re, nearest.s11.im);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = tr.color;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+
     ctx.restore(); // unclip
 
-    // Outer unit circle
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.strokeStyle = gridMajor;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Axis annotations
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = labelCol;
     ctx.textAlign = 'center';
@@ -221,13 +251,12 @@ export const SmithChart: React.FC<SmithChartProps> = ({
     ctx.textAlign = 'right';
     ctx.fillText('∞', cx + radius - 4, cy - 4);
 
-    // Standalone markers
-    if (points.length) {
-      const f0 = points[0].freq;
-      const f1 = points[points.length - 1].freq;
+    if (primaryPts.length) {
+      const f0 = primaryPts[0].freq;
+      const f1 = primaryPts[primaryPts.length - 1].freq;
       markers.forEach((m, idx) => {
         if (m.freqHz < f0 || m.freqHz > f1) return;
-        const nearest = findNearestPoint(points, m.freqHz);
+        const nearest = findNearestPoint(primaryPts, m.freqHz);
         if (!nearest) return;
         const pt = toXY(nearest.s11.re, nearest.s11.im);
         ctx.beginPath();
@@ -245,23 +274,21 @@ export const SmithChart: React.FC<SmithChartProps> = ({
       });
     }
 
-    // Hover point
     if (hoverPt) {
-      const pt = toXY(hoverPt.s11.re, hoverPt.s11.im);
+      const pt = toXY(hoverPt.pt.s11.re, hoverPt.pt.s11.im);
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
-      ctx.strokeStyle = traceCol;
+      ctx.strokeStyle = hoverPt.color || '#38bdf8';
       ctx.lineWidth = 2.5;
       ctx.stroke();
     }
 
     ctx.restore();
-  }, [points, referencePoints, bands, markers, showBands, showChannels, dark, size, hoverPt]);
+  }, [effectiveTraces, bands, markers, showBands, showChannels, dark, size, hoverPt, isMulti, points, focusFreqHz]);
 
   const handlePointer = (e: React.MouseEvent<HTMLCanvasElement>, click = false) => {
-    if (!points.length) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -270,26 +297,29 @@ export const SmithChart: React.FC<SmithChartProps> = ({
     const cx = size.w / 2;
     const cy = size.h / 2 + 6;
 
-    let best: SweepPoint | null = null;
+    let best: { label?: string; color?: string; pt: SweepPoint } | null = null;
     let bestD = Infinity;
-    for (const p of points) {
-      const px = cx + p.s11.re * radius;
-      const py = cy - p.s11.im * radius;
-      const d = Math.hypot(px - mx, py - my);
-      if (d < bestD) {
-        bestD = d;
-        best = p;
+    for (const tr of effectiveTraces) {
+      if (tr.dashed) continue;
+      for (const p of tr.points) {
+        const px = cx + p.s11.re * radius;
+        const py = cy - p.s11.im * radius;
+        const d = Math.hypot(px - mx, py - my);
+        if (d < bestD) {
+          bestD = d;
+          best = { label: isMulti ? tr.label : undefined, color: tr.color, pt: p };
+        }
       }
     }
     if (best && bestD < 28) {
       setHoverPt(best);
-      if (click && onSelectFreq) onSelectFreq(best.freq);
+      if (click && onSelectFreq) onSelectFreq(best.pt.freq);
     } else {
       setHoverPt(null);
     }
   };
 
-  const z = hoverPt ? s11ToImpedance(hoverPt.s11) : null;
+  const z = hoverPt ? s11ToImpedance(hoverPt.pt.s11) : null;
 
   return (
     <div
@@ -306,11 +336,16 @@ export const SmithChart: React.FC<SmithChartProps> = ({
 
       {hoverPt && z && (
         <div className="absolute bottom-2.5 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-slate-900/90 text-slate-100 text-[11px] font-mono border border-slate-700/80 backdrop-blur">
-          <span className="text-sky-400 font-semibold">{formatFreqShort(hoverPt.freq)}</span>
-          <span>SWR {s11ToSwr(hoverPt.s11).toFixed(2)}</span>
-          <span>{sToLogMagDb(hoverPt.s11).toFixed(1)} dB</span>
+          {hoverPt.label && (
+            <span className="font-semibold" style={{ color: hoverPt.color }}>
+              {hoverPt.label}
+            </span>
+          )}
+          <span className="text-sky-400 font-semibold">{formatFreqShort(hoverPt.pt.freq)}</span>
+          <span>SWR {s11ToSwr(hoverPt.pt.s11).toFixed(2)}</span>
+          <span>{sToLogMagDb(hoverPt.pt.s11).toFixed(1)} dB</span>
           <span>{formatImpedance(z)}</span>
-          <span className="text-slate-400">{formatReactanceEquiv(hoverPt.freq, z.im)}</span>
+          <span className="text-slate-400">{formatReactanceEquiv(hoverPt.pt.freq, z.im)}</span>
         </div>
       )}
 

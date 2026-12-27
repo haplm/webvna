@@ -3,12 +3,17 @@ import {
   Activity,
   Battery,
   Bookmark,
+  Camera,
+  Clock,
   Download,
+  GitCompareArrows,
   Layers,
   Moon,
   PanelLeft,
   Play,
   RefreshCw,
+  RotateCcw,
+  Save,
   Sliders,
   Square,
   Sun,
@@ -18,6 +23,7 @@ import {
 } from 'lucide-react';
 import { BandStatsSidebar } from './components/BandStatsSidebar';
 import { CalibrationModal } from './components/CalibrationModal';
+import { CompareView } from './components/CompareView';
 import { FrequencyChart, type FreqChartKind } from './components/charts/FrequencyChart';
 import { SmithChart } from './components/charts/SmithChart';
 import {
@@ -26,6 +32,7 @@ import {
   type CustomBandSet,
   type CustomMarkerSet,
 } from './components/RFCatalogModal';
+import { SaveAntennaModal } from './components/SaveAntennaModal';
 import { SweepSettingsModal } from './components/SweepSettingsModal';
 import {
   bandFromRfSet,
@@ -35,6 +42,7 @@ import {
 } from './rf/catalog';
 import { makeDemoSweep } from './rf/demoData';
 import {
+  applyElectricalDelay,
   applySolCalibration,
   computeBandStats,
   exportTouchstoneS1P,
@@ -46,6 +54,13 @@ import {
   type SweepPoint,
 } from './rf/math';
 import {
+  deleteSavedAntenna,
+  formatAntennaLabel,
+  listSavedAntennas,
+  putSavedAntenna,
+  type SavedAntenna,
+} from './storage/antennaDb';
+import {
   LiteVnaClient,
   isWebSerialSupported,
   type DeviceInfo,
@@ -53,6 +68,7 @@ import {
 } from './vna/protocol';
 
 type ChartId = 'smith' | FreqChartKind;
+type ViewMode = 'analyzer' | 'compare';
 
 const DEFAULT_BANDS = (): MarkerBand[] => {
   const o4_51 = getRfSet('o4_51g');
@@ -86,6 +102,7 @@ export default function App() {
   const vnaRef = useRef<LiteVnaClient | null>(null);
   if (!vnaRef.current) vnaRef.current = new LiteVnaClient();
 
+  const [viewMode, setViewMode] = useState<ViewMode>('analyzer');
   const [dark, setDark] = useState<boolean>(() => loadJson('lv_dark', true));
   const [region, setRegion] = useState<RFRegion>(() => loadJson<RFRegion>('lv_region', 'EU'));
   const [bands, setBands] = useState<MarkerBand[]>(() => loadJson('lv_bands_v1', DEFAULT_BANDS()));
@@ -117,6 +134,15 @@ export default function App() {
   const [dataSourceLabel, setDataSourceLabel] = useState<string>('Demo: DJI O4 Antenna');
   const [referencePoints, setReferencePoints] = useState<SweepPoint[] | null>(null);
 
+  // Electrical delay (ps) & chart zoom
+  const [delayPs, setDelayPs] = useState<number>(() => loadJson('lv_delay_ps', 0));
+  const [delayPopoverOpen, setDelayPopoverOpen] = useState(false);
+  const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
+
+  // Saved antennas library (IndexedDB)
+  const [savedAntennas, setSavedAntennas] = useState<SavedAntenna[]>([]);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+
   const [calibration, setCalibration] = useState<SolCalibration | null>(() =>
     loadJson('lv_sol_cal', null)
   );
@@ -139,9 +165,18 @@ export default function App() {
   const [sweepModalOpen, setSweepModalOpen] = useState(false);
   const [calModalOpen, setCalModalOpen] = useState(false);
 
-  // PWA install prompt
+  // PWA install prompt & refs
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const chartsSectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    listSavedAntennas()
+      .then(setSavedAntennas)
+      .catch(() => {
+        // IndexedDB unavailable
+      });
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -166,6 +201,7 @@ export default function App() {
   );
   useEffect(() => localStorage.setItem('lv_layout', JSON.stringify(layoutId)), [layoutId]);
   useEffect(() => localStorage.setItem('lv_sweep_cfg', JSON.stringify(sweepCfg)), [sweepCfg]);
+  useEffect(() => localStorage.setItem('lv_delay_ps', JSON.stringify(delayPs)), [delayPs]);
   useEffect(() => localStorage.setItem('lv_sol_cal', JSON.stringify(calibration)), [calibration]);
   useEffect(
     () => localStorage.setItem('lv_use_browser_cal', JSON.stringify(useBrowserCal)),
@@ -181,10 +217,11 @@ export default function App() {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  const points = useMemo(
-    () => (useBrowserCal && calibration ? applySolCalibration(rawPoints, calibration) : rawPoints),
-    [rawPoints, useBrowserCal, calibration]
-  );
+  const points = useMemo(() => {
+    const calibrated =
+      useBrowserCal && calibration ? applySolCalibration(rawPoints, calibration) : rawPoints;
+    return applyElectricalDelay(calibrated, delayPs);
+  }, [rawPoints, useBrowserCal, calibration, delayPs]);
 
   const stats = useMemo(() => computeBandStats(bands, points), [bands, points]);
 
@@ -197,8 +234,8 @@ export default function App() {
     async (cfgOverride?: SweepConfig) => {
       const cfg = cfgOverride ?? sweepCfg;
       const client = vnaRef.current!;
+      setZoomRange(null);
       if (!client.connected) {
-        // Offline / demo sweep regeneration
         setRawPoints(makeDemoSweep(cfg.startHz, cfg.stopHz, cfg.points));
         setDataSourceLabel('Demo Sweep');
         return;
@@ -250,7 +287,7 @@ export default function App() {
       const info = await client.connect(false);
       setDevice(info);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'NotFoundError') return; // user cancelled picker
+      if (err instanceof DOMException && err.name === 'NotFoundError') return;
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
   };
@@ -303,6 +340,18 @@ export default function App() {
     void runSingleSweep(nextCfg);
   };
 
+  const resweepZoomed = () => {
+    if (!zoomRange) return;
+    const nextCfg: SweepConfig = {
+      ...sweepCfg,
+      startHz: zoomRange[0],
+      stopHz: zoomRange[1],
+    };
+    setSweepCfg(nextCfg);
+    setZoomRange(null);
+    void runSingleSweep(nextCfg);
+  };
+
   const loadTouchstoneFile = async (file: File) => {
     const text = await file.text();
     const parsed = parseTouchstone(text);
@@ -311,6 +360,7 @@ export default function App() {
       return;
     }
     setRawPoints(parsed);
+    setZoomRange(null);
     setSweepCfg((prev) => ({
       ...prev,
       startHz: parsed[0].freq,
@@ -332,6 +382,101 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportPng = () => {
+    const section = chartsSectionRef.current;
+    if (!section) return;
+    const canvases = Array.from(section.querySelectorAll('canvas'));
+    if (!canvases.length) return;
+
+    const pad = 20;
+    const headerH = 54;
+    const statsH = stats.length ? 26 + stats.length * 22 : 0;
+    const cols = canvases.length === 1 ? 1 : 2;
+    const rows = canvases.length <= 2 ? 1 : 2;
+    const cellW = 720;
+    const cellH = 420;
+    const outW = cols * cellW + (cols + 1) * pad;
+    const outH = headerH + rows * cellH + (rows + 1) * pad + statsH;
+
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = dark ? '#020617' : '#f8fafc';
+    ctx.fillRect(0, 0, outW, outH);
+
+    // Header
+    ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+    ctx.font = 'bold 20px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText(`LiteVNA Web — ${dataSourceLabel}`, pad, 32);
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(
+      `${formatFreqShort(sweepCfg.startHz)} – ${formatFreqShort(sweepCfg.stopHz)} · ${points.length} pts${delayPs ? ` · Delay ${delayPs} ps` : ''} · ${new Date().toLocaleString()}`,
+      pad,
+      50
+    );
+
+    canvases.forEach((cv, idx) => {
+      const isWideBottom = canvases.length === 3 && idx === 2;
+      const r = isWideBottom ? 1 : Math.floor(idx / cols);
+      const c = isWideBottom ? 0 : idx % cols;
+      const w = isWideBottom ? cols * cellW + pad : cellW;
+      const x = pad + c * (cellW + pad);
+      const y = headerH + pad + r * (cellH + pad);
+      ctx.drawImage(cv, x, y, w, cellH);
+      ctx.strokeStyle = dark ? '#1e293b' : '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, w, cellH);
+    });
+
+    if (stats.length) {
+      let sy = headerH + rows * (cellH + pad) + pad + 18;
+      ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
+      for (const st of stats) {
+        ctx.fillStyle = st.band.color;
+        ctx.fillText(`● ${st.band.name}`, pad, sy);
+        ctx.fillStyle = dark ? '#cbd5e1' : '#334155';
+        const line =
+          st.pointsCount > 0
+            ? `[${st.grade}]  SWR min ${st.minSwr.toFixed(2)} · avg ${st.avgSwr.toFixed(2)} · max ${st.maxSwr.toFixed(2)}  |  S11 ${st.bestRlDb.toFixed(1)}/${st.worstRlDb.toFixed(1)} dB  |  ≤1.5: ${st.pctUnder15.toFixed(0)}%  ≤2.0: ${st.pctUnder20.toFixed(0)}%`
+            : 'OUT OF SWEEP';
+        ctx.fillText(line, pad + 210, sy);
+        sy += 22;
+      }
+    }
+
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = `litevna_report_${Date.now()}.png`;
+    a.click();
+  };
+
+  const handleSaveAntenna = async (antenna: SavedAntenna) => {
+    await putSavedAntenna(antenna);
+    setSavedAntennas((prev) => [antenna, ...prev.filter((a) => a.id !== antenna.id)]);
+  };
+
+  const handleDeleteAntenna = async (id: string) => {
+    await deleteSavedAntenna(id);
+    setSavedAntennas((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const handleLoadAntennaIntoAnalyzer = (a: SavedAntenna) => {
+    setRawPoints(a.points);
+    setZoomRange(null);
+    setSweepCfg((prev) => ({
+      ...prev,
+      startHz: a.startHz,
+      stopHz: a.stopHz,
+      points: a.points.length,
+    }));
+    setDataSourceLabel(formatAntennaLabel(a));
+    setViewMode('analyzer');
+  };
+
   const renderChart = (id: ChartId) => {
     if (id === 'smith') {
       return (
@@ -344,6 +489,7 @@ export default function App() {
           showBands={showBands}
           showChannels={showChannels}
           dark={dark}
+          xRange={zoomRange}
           onSelectFreq={snapMarker1}
         />
       );
@@ -359,7 +505,9 @@ export default function App() {
         showBands={showBands}
         showChannels={showChannels}
         dark={dark}
+        xRange={zoomRange}
         onSelectFreq={snapMarker1}
+        onZoomRange={(a, b) => setZoomRange([a, b])}
       />
     );
   };
@@ -369,9 +517,9 @@ export default function App() {
       ? 'grid-cols-1 grid-rows-1'
       : activeLayout.charts.length === 2
         ? 'grid-cols-1 md:grid-cols-2 grid-rows-1'
-        : activeLayout.charts.length === 3
-          ? 'grid-cols-1 md:grid-cols-2 md:grid-rows-2'
-          : 'grid-cols-1 md:grid-cols-2 md:grid-rows-2';
+        : 'grid-cols-1 md:grid-cols-2 md:grid-rows-2';
+
+  const delayMm = (delayPs * 0.299792 * 0.7).toFixed(1); // VF=0.70 PTFE/coax approx
 
   return (
     <div
@@ -384,23 +532,49 @@ export default function App() {
       }}
     >
       {/* Top Action Toolbar */}
-      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 py-2 flex flex-wrap items-center gap-2">
-        {/* Brand & Sidebar toggle */}
-        <div className="flex items-center gap-2 mr-1">
-          <button
-            onClick={() => setShowSidebar((v) => !v)}
-            title="Toggle Band Match & Markers panel"
-            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
-              showSidebar
-                ? 'bg-sky-600 text-white border-transparent'
-                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
-          <div className="flex items-center gap-1.5">
+      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 py-2 flex flex-wrap items-center gap-2 relative z-30">
+        {/* Brand & View Mode Switcher */}
+        <div className="flex items-center gap-2">
+          {viewMode === 'analyzer' && (
+            <button
+              onClick={() => setShowSidebar((v) => !v)}
+              title="Toggle Band Match & Markers panel"
+              className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                showSidebar
+                  ? 'bg-sky-600 text-white border-transparent'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          )}
+          <div className="flex items-center gap-1.5 mr-1">
             <Activity className="w-4 h-4 text-sky-500" />
             <span className="text-sm font-bold tracking-tight hidden sm:inline">LiteVNA Web</span>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
+            <button
+              onClick={() => setViewMode('analyzer')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                viewMode === 'analyzer'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Analyzer
+            </button>
+            <button
+              onClick={() => setViewMode('compare')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                viewMode === 'compare'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <GitCompareArrows className="w-3.5 h-3.5" />
+              <span>Compare ({savedAntennas.length})</span>
+            </button>
           </div>
         </div>
 
@@ -419,9 +593,9 @@ export default function App() {
           }
         >
           <Usb className="w-3.5 h-3.5" />
-          <span>{device ? device.name : 'Connect USB'}</span>
+          <span>{device ? device.name : 'Connect'}</span>
           {device && device.vbatMv > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85 ml-1">
+            <span className="inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85 ml-0.5">
               <Battery className="w-3 h-3" />
               {(device.vbatMv / 1000).toFixed(2)}V
             </span>
@@ -475,6 +649,17 @@ export default function App() {
           )}
         </div>
 
+        {/* Save Antenna to Library */}
+        <button
+          onClick={() => setSaveModalOpen(true)}
+          disabled={!points.length}
+          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/40 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
+          title="Save current antenna measurement (with model name & unit #) for comparison"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>Save Antenna</span>
+        </button>
+
         {/* Bands & Markers pills */}
         <button
           onClick={() => setCatalogModal({ open: true, tab: 'bands' })}
@@ -485,43 +670,103 @@ export default function App() {
           <span>Bands: {summarizeBandsShort(bands)}</span>
         </button>
 
-        <button
-          onClick={() => setCatalogModal({ open: true, tab: 'markers' })}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
-        >
-          <Bookmark className="w-3.5 h-3.5 text-rose-400" />
-          <span>Markers ({markers.length})</span>
-        </button>
-
-        {/* Right group: Layout, Ref, Cal, Import/Export, Theme, PWA Install */}
-        <div className="flex items-center gap-1.5 ml-auto">
-          <div className="hidden xl:inline-flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 text-[11px]">
-            {LAYOUT_PRESETS.map((l) => (
-              <button
-                key={l.id}
-                onClick={() => setLayoutId(l.id)}
-                className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                  layoutId === l.id
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
-
+        {viewMode === 'analyzer' && (
           <button
-            onClick={() => setReferencePoints((prev) => (prev ? null : [...points]))}
-            className={`px-2 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
-              referencePoints
-                ? 'border-pink-500/60 bg-pink-500/15 text-pink-400'
-                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-            }`}
-            title="Freeze current sweep as dashed Reference trace (or clear)"
+            onClick={() => setCatalogModal({ open: true, tab: 'markers' })}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
           >
-            {referencePoints ? 'Clear Ref' : 'Set Ref'}
+            <Bookmark className="w-3.5 h-3.5 text-rose-400" />
+            <span>Markers ({markers.length})</span>
           </button>
+        )}
+
+        {/* Right group */}
+        <div className="flex items-center gap-1.5 ml-auto">
+          {viewMode === 'analyzer' && (
+            <>
+              <div className="hidden 2xl:inline-flex rounded-lg border border-slate-300 dark:border-slate-700 p-0.5 text-[11px]">
+                {LAYOUT_PRESETS.map((l) => (
+                  <button
+                    key={l.id}
+                    onClick={() => setLayoutId(l.id)}
+                    className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                      layoutId === l.id
+                        ? 'bg-sky-600 text-white font-semibold'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Electrical Delay popover button */}
+              <div className="relative">
+                <button
+                  onClick={() => setDelayPopoverOpen((v) => !v)}
+                  className={`px-2 py-1.5 rounded-lg text-xs font-mono border flex items-center gap-1 cursor-pointer ${
+                    delayPs !== 0
+                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                  title="Electrical Delay / Port Extension (de-embed SMA adapter or pigtail)"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{delayPs !== 0 ? `${delayPs}ps` : 'Delay'}</span>
+                </button>
+
+                {delayPopoverOpen && (
+                  <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-2.5 text-xs z-40">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">Electrical Delay (Port Ext.)</span>
+                      <button
+                        onClick={() => setDelayPs(0)}
+                        className="text-sky-500 hover:text-sky-400 cursor-pointer"
+                      >
+                        Reset 0
+                      </button>
+                    </div>
+                    <input
+                      type="range"
+                      min={-500}
+                      max={500}
+                      step={5}
+                      value={delayPs}
+                      onChange={(e) => setDelayPs(Number(e.target.value))}
+                      className="w-full accent-sky-500"
+                    />
+                    <div className="flex items-center justify-between gap-2 font-mono">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          value={delayPs}
+                          onChange={(e) => setDelayPs(Number(e.target.value) || 0)}
+                          className="w-20 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-right"
+                        />
+                        <span className="text-slate-500">ps</span>
+                      </div>
+                      <span className="text-slate-500">≈ {delayMm} mm (VF 0.70)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Positive delay shifts the reference plane forward through an adapter/pigtail toward the antenna.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => setReferencePoints((prev) => (prev ? null : [...points]))}
+                className={`px-2 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                  referencePoints
+                    ? 'border-pink-500/60 bg-pink-500/15 text-pink-400'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                }`}
+                title="Freeze current sweep as dashed Reference trace"
+              >
+                {referencePoints ? 'Clear Ref' : 'Set Ref'}
+              </button>
+            </>
+          )}
 
           <button
             onClick={() => setCalModalOpen(true)}
@@ -561,6 +806,15 @@ export default function App() {
           >
             <Download className="w-3.5 h-3.5" />
           </button>
+          {viewMode === 'analyzer' && (
+            <button
+              onClick={handleExportPng}
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
+              title="Export PNG report (charts + Band Match summary)"
+            >
+              <Camera className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {installPrompt && (
             <button
@@ -585,7 +839,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Optional error / status strip */}
+      {/* Optional error strip */}
       {errorMsg && (
         <div className="shrink-0 px-4 py-1.5 text-xs bg-rose-500/15 border-b border-rose-500/30 text-rose-400 flex items-center justify-between">
           <span>{errorMsg}</span>
@@ -595,35 +849,84 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Workspace: Data Sidebar + Adaptive Chart Grid */}
-      <main className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
-        {showSidebar && (
-          <BandStatsSidebar
-            stats={stats}
-            markers={markers}
-            points={points}
-            onSnapMarker={snapMarker1}
-            onRemoveMarker={(id) => setMarkers((prev) => prev.filter((m) => m.id !== id))}
-            onOpenBands={() => setCatalogModal({ open: true, tab: 'bands' })}
-            onOpenMarkers={() => setCatalogModal({ open: true, tab: 'markers' })}
-          />
-        )}
-
-        <section className={`flex-1 min-w-0 min-h-0 grid gap-3 ${gridClass}`}>
-          {activeLayout.charts.map((cid, idx) => (
-            <div
-              key={cid}
-              className={`min-w-0 min-h-0 ${
-                activeLayout.charts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
-              }`}
+      {/* Optional Zoom bar in Analyzer mode */}
+      {viewMode === 'analyzer' && zoomRange && (
+        <div className="shrink-0 px-4 py-1.5 text-xs bg-sky-500/10 border-b border-sky-500/30 flex items-center justify-between gap-2">
+          <span className="font-mono text-sky-400">
+            Zoomed view: {formatFreqShort(zoomRange[0])} – {formatFreqShort(zoomRange[1])}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={resweepZoomed}
+              className="px-2.5 py-0.5 rounded bg-sky-600 text-white font-semibold hover:bg-sky-500 cursor-pointer"
             >
-              {renderChart(cid)}
-            </div>
-          ))}
-        </section>
-      </main>
+              Resweep Zoomed Range
+            </button>
+            <button
+              onClick={() => setZoomRange(null)}
+              className="px-2 py-0.5 rounded border border-slate-400/40 hover:bg-slate-800/40 flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset Zoom
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content: Analyzer OR Compare */}
+      {viewMode === 'analyzer' ? (
+        <main className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
+          {showSidebar && (
+            <BandStatsSidebar
+              stats={stats}
+              markers={markers}
+              points={points}
+              onSnapMarker={snapMarker1}
+              onRemoveMarker={(id) => setMarkers((prev) => prev.filter((m) => m.id !== id))}
+              onOpenBands={() => setCatalogModal({ open: true, tab: 'bands' })}
+              onOpenMarkers={() => setCatalogModal({ open: true, tab: 'markers' })}
+            />
+          )}
+
+          <section ref={chartsSectionRef} className={`flex-1 min-w-0 min-h-0 grid gap-3 ${gridClass}`}>
+            {activeLayout.charts.map((cid, idx) => (
+              <div
+                key={cid}
+                className={`min-w-0 min-h-0 ${
+                  activeLayout.charts.length === 3 && idx === 2 ? 'md:col-span-2' : ''
+                }`}
+              >
+                {renderChart(cid)}
+              </div>
+            ))}
+          </section>
+        </main>
+      ) : (
+        <CompareView
+          savedAntennas={savedAntennas}
+          livePoints={points}
+          liveLabel={dataSourceLabel}
+          bands={bands}
+          markers={markers}
+          showBands={showBands}
+          showChannels={showChannels}
+          dark={dark}
+          onSaveLive={() => setSaveModalOpen(true)}
+          onDeleteAntenna={(id) => void handleDeleteAntenna(id)}
+          onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}
+          onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
+        />
+      )}
 
       {/* Modals */}
+      <SaveAntennaModal
+        open={saveModalOpen}
+        points={points}
+        existing={savedAntennas}
+        defaultName={dataSourceLabel}
+        onSave={(a) => void handleSaveAntenna(a)}
+        onClose={() => setSaveModalOpen(false)}
+      />
+
       <RFCatalogModal
         open={catalogModal.open}
         initialTab={catalogModal.tab}
@@ -672,6 +975,7 @@ export default function App() {
         connected={Boolean(device)}
         onApply={(cfg, startNow) => {
           setSweepCfg(cfg);
+          setZoomRange(null);
           if (startNow) void runSingleSweep(cfg);
         }}
         onClose={() => setSweepModalOpen(false)}

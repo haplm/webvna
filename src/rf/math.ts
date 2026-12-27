@@ -446,3 +446,27 @@ export function applySolCalibration(points: SweepPoint[], cal: SolCalibration | 
     return { ...p, s11 };
   });
 }
+
+/**
+ * Port extension / electrical delay compensation on S11 (one-way delay in picoseconds).
+ * Positive delay_ps moves the reference plane forward toward the antenna (de-embeds adapter/pigtail):
+ *   S11_shifted = S11 * exp(+j * 4 * pi * f * delay_s)
+ */
+export function applyElectricalDelay(points: SweepPoint[], delayPs: number): SweepPoint[] {
+  if (!delayPs || Math.abs(delayPs) < 1e-6) return points;
+  const delaySec = delayPs * 1e-12;
+  const fourPiDelay = 4 * Math.PI * delaySec;
+  return points.map((p) => {
+    const theta = fourPiDelay * p.freq;
+    const cos = Math.cos(theta);
+    const sin = Math.sin(theta);
+    return {
+      ...p,
+      s11: {
+        re: p.s11.re * cos - p.s11.im * sin,
+        im: p.s11.re * sin + p.s11.im * cos,
+      },
+    };
+  });
+}
+
