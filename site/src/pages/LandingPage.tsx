@@ -121,6 +121,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
                 icon={<BookOpen size={16} />}
                 onClick={() => onOpenDocs('overview')}
               />
+              <Button
+                variant="ghost"
+                size="lg"
+                label="New to VNAs? RF Basics"
+                onClick={() => onOpenDocs('rf-basics')}
+              />
             </HStack>
 
             <div style={{ width: '100%', marginTop: 12 }}>
@@ -313,6 +319,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
             </HStack>
             <HStack gap={2} wrap="wrap">
               <Button variant="ghost" size="sm" label="User Manual" onClick={() => onOpenDocs('overview')} />
+              <Button variant="ghost" size="sm" label="RF Concepts Guide" onClick={() => onOpenDocs('rf-basics')} />
               <Button variant="ghost" size="sm" label="Calibration Tips" onClick={() => onOpenDocs('calibration')} />
               <Button variant="ghost" size="sm" label="FAQ & Privacy" onClick={() => onOpenDocs('faq')} />
               <Button variant="secondary" size="sm" label="Open App" href={APP_URL} />

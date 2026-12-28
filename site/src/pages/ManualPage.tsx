@@ -7,6 +7,7 @@ import {
   Cable,
   Filter,
   GitCompareArrows,
+  GraduationCap,
   HelpCircle,
   Layers,
   Radio,
@@ -29,6 +30,7 @@ const APP_URL = 'https://app.webvna.app';
 const SECTION_ICONS: Record<string, React.ReactNode> = {
   overview: <BookOpen size={16} />,
   connect: <Usb size={16} />,
+  'rf-basics': <GraduationCap size={16} />,
   analyzer: <Activity size={16} />,
   tune: <Radio size={16} />,
   cable: <Cable size={16} />,

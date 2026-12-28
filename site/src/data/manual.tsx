@@ -2,6 +2,7 @@ import React from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Blockquote } from '@astryxdesign/core/Blockquote';
+import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Code } from '@astryxdesign/core/Code';
 import { CodeBlock } from '@astryxdesign/core/CodeBlock';
@@ -206,6 +207,331 @@ export const MANUAL_SECTIONS: ManualSection[] = [
 # Log out and back in, then verify:
 ls -l /dev/ttyACM*`}
         />
+      </VStack>
+    ),
+  },
+
+  {
+    id: 'rf-basics',
+    group: 'Getting Started',
+    title: 'RF & VNA Concepts Explained (Plain English)',
+    shortTitle: 'RF Concepts Guide',
+    summary: 'New to VNAs? Plain-English explanations of S11/S21, SWR, Return Loss, Smith Charts, Reference Planes, TDR, Velocity Factor, and Chokes — plus the best external resources.',
+    keywords: [
+      'basics',
+      'beginner',
+      'vswr',
+      'swr',
+      'return loss',
+      's11',
+      's21',
+      'impedance',
+      'reactance',
+      'smith chart',
+      'reference plane',
+      'tare',
+      'velocity factor',
+      'choke',
+      'balun',
+      'w2aew',
+      'learn',
+      'tutorial',
+    ],
+    render: () => (
+      <VStack gap={4}>
+        <Text type="body" display="block">
+          You don&apos;t need an RF engineering degree to get real value out of a LiteVNA or
+          NanoVNA. This page translates the core terms shown across WebVNA into practical intuition
+          you can immediately use when testing FPV, HAM, LoRa, or Wi-Fi antennas.
+        </Text>
+
+        <Heading level={2}>1. S11 vs S21 — Reflection vs Transmission</Heading>
+        <Grid columns={{ minWidth: 260, max: 2 }} gap={3}>
+          <Card padding={4}>
+            <VStack gap={2}>
+              <Badge variant="info" label="S11 · Port 1 (Reflection)" />
+              <Text type="supporting" display="block">
+                Imagine shouting into a tunnel: <strong>S11</strong> measures how much of your
+                signal <em>bounces back</em> into Port 1 instead of leaving into the air. Used for{' '}
+                <strong>antennas</strong> and <strong>single-port cable TDR</strong>. Lower bounce
+                = better match.
+              </Text>
+            </VStack>
+          </Card>
+          <Card padding={4}>
+            <VStack gap={2}>
+              <Badge variant="purple" label="S21 · Port 1 → Port 2 (Through)" />
+              <Text type="supporting" display="block">
+                <strong>S21</strong> measures how much signal makes it <em>through</em> a component
+                from Port 1 to Port 2. Used for <strong>filters</strong>,{' '}
+                <strong>common-mode chokes / baluns</strong>, attenuators, and measuring insertion
+                loss.
+              </Text>
+            </VStack>
+          </Card>
+        </Grid>
+
+        <Heading level={2}>2. SWR, Return Loss &amp; Power — What Numbers Actually Matter?</Heading>
+        <Text type="body" display="block">
+          <strong>VSWR (SWR)</strong>, <strong>Return Loss (dB)</strong>,{' '}
+          <strong>Reflected %</strong>, and <strong>Mismatch Loss (dB)</strong> are all four
+          different ways of expressing the exact same reflection ratio <Code>|S11|</Code>. Many
+          beginners panic when an antenna reads 1.7 instead of 1.1 — look at how little power is
+          actually lost:
+        </Text>
+
+        <Table
+          idKey="swr"
+          density="compact"
+          data={[
+            { swr: '1.00 : 1', rl: '−∞ dB', refl: '0.0%', deliv: '100.0%', loss: '0.00 dB', verdict: 'Theoretical perfection (ideal 50 Ω resistor)' },
+            { swr: '1.20 : 1', rl: '−20.8 dB', refl: '0.8%', deliv: '99.2%', loss: '0.04 dB', verdict: 'Excellent — virtually lossless' },
+            { swr: '1.50 : 1', rl: '−14.0 dB', refl: '4.0%', deliv: '96.0%', loss: '0.18 dB', verdict: 'Great — target sweet spot for tuned antennas' },
+            { swr: '1.80 : 1', rl: '−10.9 dB', refl: '8.2%', deliv: '91.8%', loss: '0.37 dB', verdict: 'Good & very flyable (typical wideband 5.1+5.8G)' },
+            { swr: '2.00 : 1', rl: '−9.5 dB', refl: '11.1%', deliv: '88.9%', loss: '0.51 dB', verdict: 'Usable band edge (noticeable only at extreme range)' },
+            { swr: '3.00 : 1', rl: '−6.0 dB', refl: '25.0%', deliv: '75.0%', loss: '1.25 dB', verdict: 'Poor — retune or check connector; VTX runs warmer' },
+            { swr: '5.00+ : 1', rl: '> −3.5 dB', refl: '44%+', deliv: '< 56%', loss: '> 2.5 dB', verdict: 'Bad / open / shorted — do not transmit at high power' },
+          ]}
+          columns={[
+            { key: 'swr', header: 'VSWR' },
+            { key: 'rl', header: 'Return Loss' },
+            { key: 'refl', header: 'Reflected' },
+            { key: 'deliv', header: 'Delivered' },
+            { key: 'loss', header: 'Mismatch Loss' },
+            { key: 'verdict', header: 'Practical Verdict' },
+          ]}
+        />
+
+        <Banner
+          status="success"
+          title="Key takeaway for FPV & HAM builders"
+          description="Going from SWR 1.8 to SWR 1.2 only recovers ~0.33 dB (~7% power) — barely measurable in range. A good radiation pattern, clean connector, and low-loss pigtail matter far more than chasing SWR 1.05."
+        />
+
+        <Heading level={2}>3. Impedance (R ± jX Ω) &amp; Reading the Smith Chart</Heading>
+        <Text type="body" display="block">
+          RF coax and transmitters are standardized around <strong>50 Ω</strong> (a historical
+          compromise between lowest coax attenuation at ~77 Ω and highest power handling at ~30 Ω).
+          An antenna&apos;s impedance at any frequency has two parts:
+        </Text>
+        <ul className="webvna-docs-list">
+          <li>
+            <strong>Resistance R (real part):</strong> energy actually radiated (plus small wire
+            losses). Ideally close to <Code>50 Ω</Code>.
+          </li>
+          <li>
+            <strong>Reactance ±jX (imaginary part):</strong> energy temporarily stored in magnetic
+            or electric fields near the antenna instead of radiating.
+            <ul>
+              <li>
+                <strong>Positive (+jX, upper half of Smith Chart):</strong> Inductive — usually
+                means the antenna element is <em>electrically too long</em> (resonant frequency is
+                too low).
+              </li>
+              <li>
+                <strong>Negative (−jX, lower half of Smith Chart):</strong> Capacitive — usually
+                means the antenna element is <em>electrically too short</em> (resonant frequency is
+                too high).
+              </li>
+              <li>
+                <strong>Zero (X = 0 Ω, crossing the horizontal centerline):</strong> Exact
+                resonance!
+              </li>
+            </ul>
+          </li>
+        </ul>
+
+        <SmithGuideDiagram />
+
+        <Heading level={2}>4. The &ldquo;Kitchen Scale&rdquo; Analogy for Calibration Reference Plane</Heading>
+        <Text type="body" display="block">
+          One of the most confusing VNA terms is <strong>&ldquo;Calibration Reference Plane.&rdquo;</strong>{' '}
+          Think of calibrating a VNA like pressing <strong>TARE (Zero)</strong> on a digital kitchen
+          scale:
+        </Text>
+        <ul className="webvna-docs-list">
+          <li>
+            If you zero the scale with the <strong>empty bowl on it</strong>, pouring flour in shows
+            only the weight of the flour. In RF terms, calibrating with Open / Short / 50 Ω Load at
+            the <em>end of your SMA adapter or test cable</em> puts the{' '}
+            <strong>reference plane</strong> right where your antenna screws in — the adapter
+            disappears from the measurement.
+          </li>
+          <li>
+            If you zero the scale <strong>without the bowl</strong> (calibrating directly on Port 1)
+            and then add an SMA barrel or uFL pigtail to connect your antenna, you are measuring the
+            adapter <em>plus</em> the antenna. At 5.8 GHz, just 9 mm of coax is a quarter
+            wavelength, spinning the impedance trace halfway around the Smith Chart!
+          </li>
+          <li>
+            <strong>When you can&apos;t calibrate an uFL pigtail:</strong> Use{' '}
+            <strong>Tools → Electrical Delay</strong> to mathematically rotate the phase back to the
+            antenna, and remember a typical 10–15 cm uFL 1.13 mm pigtail adds ~0.4–0.6 dB one-way
+            loss at 5.8 GHz (which slightly &ldquo;flattens&rdquo; measured SWR).
+          </li>
+        </ul>
+
+        <Heading level={2}>5. Wideband Antennas &amp; Why Bands Look Wider Than Channels</Heading>
+        <Text type="body" display="block">
+          Users testing dual-band FPV antennas (such as <strong>DJI O4 5.1 GHz + 5.8 GHz</strong>)
+          often notice two surprises:
+        </Text>
+        <ul className="webvna-docs-list">
+          <li>
+            <strong>Why are there only 3–4 channels inside 125 MHz (5.725–5.850 GHz)?</strong>{' '}
+            Unlike narrowband FM voice (12.5 kHz) or analog FPV (~20 MHz), digital HD links like DJI
+            O4 transmit wide <strong>20, 40, or 60 MHz</strong> OFDM channels — so each channel
+            marker represents the center of a wide block of spectrum, with guard bands at the edges
+            for regulatory compliance.
+          </li>
+          <li>
+            <strong>Why does a &ldquo;5.8 GHz&rdquo; dual-band antenna dip lowest around 5.2 GHz?</strong>{' '}
+            Covering 5.15–5.85 GHz (~13% fractional bandwidth) requires a compromise design.
+            Manufacturers often center the broadest low-SWR valley around 5.2–5.5 GHz so both 5.1 GHz
+            (SWR ~1.3) and 5.8 GHz (SWR ~1.6–1.9) remain comfortably flyable.
+          </li>
+        </ul>
+
+        <Heading level={2}>6. Cable TDR, Velocity Factor &amp; Common-Mode Chokes</Heading>
+        <ul className="webvna-docs-list">
+          <li>
+            <strong>TDR (Time Domain Reflectometry):</strong> Works like radar inside a cable.
+            WebVNA sweeps hundreds of frequencies, converts them via an Inverse FFT into travel time
+            in nanoseconds, and finds where the wave bounced back — positive peak (<Code>+ρ</Code>)
+            = broken/open cable, negative peak (<Code>−ρ</Code>) = pinched/shorted cable.
+          </li>
+          <li>
+            <strong>Velocity Factor (VF):</strong> Radio waves travel slower inside coax plastic
+            than in vacuum — typically <Code>0.66</Code> (solid PE like RG-58), <Code>0.70</Code>{' '}
+            (PTFE/FEP like RG-316 and uFL pigtails), or <Code>0.85</Code> (foam dielectric like
+            LMR-400). Multiplying travel time by <Code>c · VF / 2</Code> yields physical length.
+          </li>
+          <li>
+            <strong>Common-Mode Choke / Balun:</strong> Coax is meant to carry RF strictly{' '}
+            <em>inside</em> the shield. When an unbalanced antenna pushes RF current back down the{' '}
+            <em>outside</em> of the braid, the feedline radiates noise and shifts tuning. Winding
+            coax through a ferrite core adds high series impedance (<Code>|Z| ≥ 1 kΩ</Code>, ≥ 20 dB
+            choking) to stop those stray currents.
+          </li>
+        </ul>
+
+        <Divider />
+
+        <Heading level={2}>Further Reading &amp; Trusted RF Resources</Heading>
+        <Text type="supporting" display="block">
+          Want to go deeper? These free, community-trusted resources explain RF measurement theory
+          clearly without textbook fluff:
+        </Text>
+
+        <Grid columns={{ minWidth: 260, max: 2 }} gap={3}>
+          <Card padding={4}>
+            <VStack gap={2} height="100%" justify="between">
+              <VStack gap={1}>
+                <Badge variant="info" label="Video Series" />
+                <Heading level={4}>W2AEW — NanoVNA &amp; Smith Charts</Heading>
+                <Text type="supporting" display="block">
+                  Alan Wolke&apos;s legendary hands-on YouTube playlist covering Smith Charts,
+                  calibration planes, TDR, coax loss, and practical VNA measurements.
+                </Text>
+              </VStack>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Open YouTube Playlist"
+                  href="https://www.youtube.com/playlist?list=PL4ZSD4omd_AylEyNCQYR3RcEb0olukPEJ"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              </div>
+            </VStack>
+          </Card>
+
+          <Card padding={4}>
+            <VStack gap={2} height="100%" justify="between">
+              <VStack gap={1}>
+                <Badge variant="success" label="Interactive Guide" />
+                <Heading level={4}>Antenna-Theory.com (VSWR &amp; Smith)</Heading>
+                <Text type="supporting" display="block">
+                  Clear, visual explanations of VSWR, impedance matching, radiation patterns, and
+                  how Smith Charts map complex reflection coefficients.
+                </Text>
+              </VStack>
+              <HStack gap={2} wrap="wrap">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="VSWR Guide"
+                  href="https://www.antenna-theory.com/definitions/vswr.php"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Smith Tutorial"
+                  href="https://www.antenna-theory.com/tutorial/smith/chart.php"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              </HStack>
+            </VStack>
+          </Card>
+
+          <Card padding={4}>
+            <VStack gap={2} height="100%" justify="between">
+              <VStack gap={1}>
+                <Badge variant="purple" label="Choke Reference" />
+                <Heading level={4}>G3TXQ Common-Mode Choke Charts</Heading>
+                <Text type="supporting" display="block">
+                  The classic reference database of measured ferrite toroid choking impedance across
+                  HF/VHF bands (Mix 31, 43, 52, 61) — great companion to WebVNA&apos;s Choke Check.
+                </Text>
+              </VStack>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="View G3TXQ Charts"
+                  href="http://www.karinya.net/g3txq/chokes/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              </div>
+            </VStack>
+          </Card>
+
+          <Card padding={4}>
+            <VStack gap={2} height="100%" justify="between">
+              <VStack gap={1}>
+                <Badge variant="orange" label="Hardware & Firmware" />
+                <Heading level={4}>LiteVNA Community &amp; DipStick</Heading>
+                <Text type="supporting" display="block">
+                  Official LiteVNA user forum for calibration/hardware deep dives, plus the open
+                  NanoVNA-DipStick firmware project that inspired WebVNA&apos;s task modes.
+                </Text>
+              </VStack>
+              <HStack gap={2} wrap="wrap">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="LiteVNA Groups.io"
+                  href="https://groups.io/g/liteVNA"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="NanoVNA-DipStick"
+                  href="https://github.com/HamRadioDude/NanoVNA-DipStick"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              </HStack>
+            </VStack>
+          </Card>
+        </Grid>
       </VStack>
     ),
   },
