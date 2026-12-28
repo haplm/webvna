@@ -9,7 +9,7 @@
   },
   "routes": [
     {
-      "pattern": "webvna.app",
+      "pattern": "app.webvna.app",
       "custom_domain": true,
       "zone_name": "webvna.app"
     },

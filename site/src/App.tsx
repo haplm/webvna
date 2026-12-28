@@ -1,0 +1,155 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, BookOpen, Home, Moon, Sun } from 'lucide-react';
+import { AppShell } from '@astryxdesign/core/AppShell';
+import { Button } from '@astryxdesign/core/Button';
+import { Theme } from '@astryxdesign/core/theme';
+import { TopNav, TopNavHeading, TopNavItem } from '@astryxdesign/core/TopNav';
+import { HStack } from '@astryxdesign/core/Stack';
+import { defaultThemeSlug, themes } from '../astryx-themes';
+import { MANUAL_SECTIONS } from './data/manual';
+import { LandingPage } from './pages/LandingPage';
+import { ManualContent, ManualSideNav } from './pages/ManualPage';
+
+const APP_URL = 'https://app.webvna.app';
+
+type RouteState =
+  | { page: 'home' }
+  | { page: 'docs'; sectionId: string };
+
+function parseRoute(pathname: string): RouteState {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/docs') {
+    return { page: 'docs', sectionId: MANUAL_SECTIONS[0].id };
+  }
+  if (clean.startsWith('/docs/')) {
+    const slug = clean.slice('/docs/'.length);
+    const hit = MANUAL_SECTIONS.find((s) => s.id === slug);
+    return { page: 'docs', sectionId: hit ? hit.id : MANUAL_SECTIONS[0].id };
+  }
+  return { page: 'home' };
+}
+
+export default function App() {
+  const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
+  const [mode, setMode] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('webvna_site_mode');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    const onPop = () => setRoute(parseRoute(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const toggleMode = () => {
+    setMode((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('webvna_site_mode', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const navigateHome = () => {
+    window.history.pushState({}, '', '/');
+    setRoute({ page: 'home' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateDocs = (sectionId = MANUAL_SECTIONS[0].id) => {
+    window.history.pushState({}, '', `/docs/${sectionId}`);
+    setRoute({ page: 'docs', sectionId });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const topNav = (
+    <TopNav
+      heading={
+        <TopNavHeading
+          logo={<img src="/icon.svg" alt="WebVNA" width={24} height={24} />}
+          heading="WebVNA"
+          headingHref="/"
+        />
+      }
+      startContent={
+        <>
+          <TopNavItem
+            label="Overview"
+            href="/"
+            icon={<Home size={15} />}
+            isSelected={route.page === 'home'}
+            onClick={(e) => {
+              e.preventDefault();
+              navigateHome();
+            }}
+          />
+          <TopNavItem
+            label="User Manual"
+            href="/docs/overview"
+            icon={<BookOpen size={15} />}
+            isSelected={route.page === 'docs'}
+            onClick={(e) => {
+              e.preventDefault();
+              navigateDocs(route.page === 'docs' ? route.sectionId : 'overview');
+            }}
+          />
+        </>
+      }
+      endContent={
+        <HStack gap={2} align="center">
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            icon={mode === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            onClick={toggleMode}
+          />
+          <Button
+            variant="primary"
+            size="sm"
+            label="Launch App"
+            href={APP_URL}
+            endContent={<ArrowRight size={14} />}
+          />
+        </HStack>
+      }
+    />
+  );
+
+  return (
+    <Theme theme={themes[defaultThemeSlug]} mode={mode}>
+      {route.page === 'home' ? (
+        <AppShell height="auto" variant="surface" topNav={topNav}>
+          <LandingPage onOpenDocs={navigateDocs} />
+        </AppShell>
+      ) : (
+        <AppShell
+          height="fill"
+          variant="surface"
+          topNav={topNav}
+          sideNav={
+            <ManualSideNav
+              activeId={route.sectionId}
+              onSelect={(id) => navigateDocs(id)}
+            />
+          }
+        >
+          <ManualContent
+            activeId={route.sectionId}
+            onSelect={(id) => navigateDocs(id)}
+            onBackHome={navigateHome}
+          />
+        </AppShell>
+      )}
+    </Theme>
+  );
+}

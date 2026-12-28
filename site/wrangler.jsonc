@@ -1,0 +1,20 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "webvna-site",
+  "account_id": "49d7c9a24b5b507e2999abaa75b34a61",
+  "compatibility_date": "2026-12-27",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [
+    {
+      "pattern": "webvna.app",
+      "custom_domain": true,
+      "zone_name": "webvna.app"
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
+}
