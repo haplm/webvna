@@ -12,6 +12,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
+  SMOOTH_OPTIONS,
   cAbs,
   computeBandStats,
   exportTouchstoneS1P,
@@ -23,6 +24,7 @@ import {
   s11ToImpedance,
   s11ToSwr,
   sToLogMagDb,
+  smoothSweepPoints,
   type BandGrade,
   type MarkerBand,
   type StandaloneMarker,
@@ -41,6 +43,8 @@ interface CompareViewProps {
   showBands: boolean;
   showChannels: boolean;
   dark: boolean;
+  smoothWindow: number;
+  onSmoothChange: (win: number) => void;
   onSaveLive: () => void;
   onDeleteAntenna: (id: string) => void;
   onLoadIntoAnalyzer: (antenna: SavedAntenna) => void;
@@ -77,6 +81,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
   showBands,
   showChannels,
   dark,
+  smoothWindow,
+  onSmoothChange,
   onSaveLive,
   onDeleteAntenna,
   onLoadIntoAnalyzer,
@@ -177,7 +183,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
         unitNumber: '',
         notes: 'Current active sweep',
         color: '#e2e8f0',
-        points: livePoints,
+        points: smoothSweepPoints(livePoints, smoothWindow),
       });
     }
     for (const a of savedAntennas) {
@@ -188,12 +194,12 @@ export const CompareView: React.FC<CompareViewProps> = ({
           unitNumber: a.unitNumber,
           notes: a.notes,
           color: a.color,
-          points: a.points,
+          points: smoothSweepPoints(a.points, smoothWindow),
         });
       }
     }
     return items;
-  }, [includeLive, livePoints, liveLabel, savedAntennas, selectedIds]);
+  }, [includeLive, livePoints, liveLabel, savedAntennas, selectedIds, smoothWindow]);
 
   const traces: ChartTrace[] = useMemo(
     () =>
@@ -511,13 +517,36 @@ export const CompareView: React.FC<CompareViewProps> = ({
               )}
             </div>
 
-            <button
-              onClick={onOpenBandsModal}
-              className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-500 flex items-center gap-1.5 cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5 text-amber-400" />
-              Change Bands
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px]"
+                title="Gaussian smoothing in complex S11 plane (non-destructive display filter)"
+              >
+                <span className="px-1.5 text-slate-500 font-semibold">Smooth:</span>
+                {SMOOTH_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    onClick={() => onSmoothChange(opt.value)}
+                    title={opt.desc}
+                    className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                      smoothWindow === opt.value
+                        ? 'bg-sky-600 text-white font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={onOpenBandsModal}
+                className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-500 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5 text-amber-400" />
+                Change Bands
+              </button>
+            </div>
           </div>
 
           {/* Comparison Marker Selector */}

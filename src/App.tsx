@@ -49,12 +49,14 @@ import {
 } from './rf/catalog';
 import { makeDemoSweep } from './rf/demoData';
 import {
+  SMOOTH_OPTIONS,
   applyElectricalDelay,
   applySolCalibration,
   computeBandStats,
   exportTouchstoneS1P,
   formatFreqShort,
   parseTouchstone,
+  smoothSweepPoints,
   type MarkerBand,
   type SolCalibration,
   type StandaloneMarker,
@@ -158,9 +160,10 @@ export default function App() {
   const [referencePoints, setReferencePoints] = useState<SweepPoint[] | null>(null);
   const [thruPoints, setThruPoints] = useState<SweepPoint[] | null>(null);
 
-  // Electrical delay (ps) & chart zoom
+  // Electrical delay (ps), smoothing & chart zoom
   const [delayPs, setDelayPs] = useState<number>(() => loadJson('lv_delay_ps', 0));
   const [delayPopoverOpen, setDelayPopoverOpen] = useState(false);
+  const [smoothWindow, setSmoothWindow] = useState<number>(() => loadJson('lv_smooth_v1', 0));
   const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
 
   // Saved antennas library (IndexedDB)
@@ -241,6 +244,7 @@ export default function App() {
   }, [maximizedChart, selectedCharts]);
   useEffect(() => localStorage.setItem('lv_sweep_cfg', JSON.stringify(sweepCfg)), [sweepCfg]);
   useEffect(() => localStorage.setItem('lv_delay_ps', JSON.stringify(delayPs)), [delayPs]);
+  useEffect(() => localStorage.setItem('lv_smooth_v1', JSON.stringify(smoothWindow)), [smoothWindow]);
   useEffect(() => localStorage.setItem('lv_sol_cal', JSON.stringify(calibration)), [calibration]);
   useEffect(
     () => localStorage.setItem('lv_use_browser_cal', JSON.stringify(useBrowserCal)),
@@ -262,7 +266,17 @@ export default function App() {
     return applyElectricalDelay(calibrated, delayPs);
   }, [rawPoints, useBrowserCal, calibration, delayPs]);
 
-  const stats = useMemo(() => computeBandStats(bands, points), [bands, points]);
+  const displayPoints = useMemo(
+    () => smoothSweepPoints(points, smoothWindow),
+    [points, smoothWindow]
+  );
+
+  const displayRefPoints = useMemo(
+    () => (referencePoints ? smoothSweepPoints(referencePoints, smoothWindow) : null),
+    [referencePoints, smoothWindow]
+  );
+
+  const stats = useMemo(() => computeBandStats(bands, displayPoints), [bands, displayPoints]);
 
   const toggleChart = (id: ChartId) => {
     setSelectedCharts((prev) => {
@@ -562,8 +576,8 @@ export default function App() {
       return (
         <SmithChart
           key={id}
-          points={points}
-          referencePoints={referencePoints}
+          points={displayPoints}
+          referencePoints={displayRefPoints}
           bands={bands}
           markers={markers}
           showBands={showBands}
@@ -580,8 +594,8 @@ export default function App() {
       <FrequencyChart
         key={id}
         kind={id}
-        points={points}
-        referencePoints={referencePoints}
+        points={displayPoints}
+        referencePoints={displayRefPoints}
         bands={bands}
         markers={markers}
         showBands={showBands}
@@ -822,7 +836,9 @@ export default function App() {
                   title="Choose visible charts & layout"
                 >
                   <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Charts ({selectedCharts.length})</span>
+                  <span>
+                    Charts ({selectedCharts.length}){smoothWindow > 0 ? ' · Smooth' : ''}
+                  </span>
                 </button>
 
                 {chartsPopoverOpen && (
@@ -879,6 +895,35 @@ export default function App() {
                             </label>
                           );
                         })}
+                      </div>
+                      <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            Trace Smoothing
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {smoothWindow > 0 ? `${smoothWindow}-pt Gauss` : 'Raw'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1">
+                          {SMOOTH_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              onClick={() => setSmoothWindow(opt.value)}
+                              title={opt.desc}
+                              className={`py-1 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
+                                smoothWindow === opt.value
+                                  ? 'bg-sky-600 text-white border-transparent font-semibold'
+                                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-[10px] text-slate-500">
+                          Non-destructive complex S11/S21 filter. Saved antennas &amp; .s1p exports keep raw data.
+                        </p>
                       </div>
                     </div>
                   </>
@@ -1067,7 +1112,7 @@ export default function App() {
             <BandStatsSidebar
               stats={stats}
               markers={markers}
-              points={points}
+              points={displayPoints}
               onSnapMarker={snapMarker1}
               onRemoveMarker={(id) => setMarkers((prev) => prev.filter((m) => m.id !== id))}
               onOpenBands={() => setCatalogModal({ open: true, tab: 'bands' })}
@@ -1090,7 +1135,7 @@ export default function App() {
         </main>
       ) : viewMode === 'tune' ? (
         <TuneView
-          points={points}
+          points={displayPoints}
           bands={bands}
           showChannels={showChannels}
           dark={dark}
@@ -1111,7 +1156,7 @@ export default function App() {
         />
       ) : viewMode === 'filter' ? (
         <FilterChokeView
-          points={points}
+          points={displayPoints}
           bands={bands}
           showBands={showBands}
           showChannels={showChannels}
@@ -1134,6 +1179,8 @@ export default function App() {
           showBands={showBands}
           showChannels={showChannels}
           dark={dark}
+          smoothWindow={smoothWindow}
+          onSmoothChange={setSmoothWindow}
           onSaveLive={() => setSaveModalOpen(true)}
           onDeleteAntenna={(id) => void handleDeleteAntenna(id)}
           onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}

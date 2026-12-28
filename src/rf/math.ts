@@ -470,3 +470,63 @@ export function applyElectricalDelay(points: SweepPoint[], delayPs: number): Swe
   });
 }
 
+export const SMOOTH_OPTIONS = [
+  { value: 0, label: 'Off', desc: 'Raw data' },
+  { value: 5, label: 'Light', desc: '5-pt Gaussian' },
+  { value: 11, label: 'Med', desc: '11-pt Gaussian' },
+  { value: 21, label: 'Strong', desc: '21-pt Gaussian' },
+  { value: 35, label: 'Max', desc: '35-pt Gaussian' },
+] as const;
+
+/**
+ * Non-destructive Gaussian smoothing in the complex S11/S21 plane.
+ * Preserves Smith chart geometry, phase, and narrow dips without SWR bias.
+ */
+export function smoothSweepPoints(points: SweepPoint[], windowSize: number): SweepPoint[] {
+  const n = points.length;
+  if (windowSize <= 1 || n < 3) return points;
+
+  const half = Math.min(Math.floor(windowSize / 2), Math.floor((n - 1) / 2));
+  if (half < 1) return points;
+
+  const sigma = Math.max(0.8, half / 2.0);
+  const weights = new Float64Array(half * 2 + 1);
+  let wSum = 0;
+  for (let k = -half; k <= half; k++) {
+    const w = Math.exp(-0.5 * (k / sigma) * (k / sigma));
+    weights[k + half] = w;
+    wSum += w;
+  }
+  for (let k = 0; k < weights.length; k++) weights[k] /= wSum;
+
+  const out: SweepPoint[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let s11Re = 0;
+    let s11Im = 0;
+    let s21Re = 0;
+    let s21Im = 0;
+    for (let k = -half; k <= half; k++) {
+      // Mirror boundary indices so endpoints never droop
+      let idx = i + k;
+      if (idx < 0) idx = -idx;
+      if (idx >= n) idx = 2 * (n - 1) - idx;
+      if (idx < 0) idx = 0;
+      if (idx >= n) idx = n - 1;
+
+      const w = weights[k + half];
+      const p = points[idx];
+      s11Re += p.s11.re * w;
+      s11Im += p.s11.im * w;
+      s21Re += p.s21.re * w;
+      s21Im += p.s21.im * w;
+    }
+    out[i] = {
+      freq: points[i].freq,
+      s11: { re: s11Re, im: s11Im },
+      s21: { re: s21Re, im: s21Im },
+    };
+  }
+  return out;
+}
+
+
