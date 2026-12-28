@@ -465,7 +465,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `litevna_${Math.round(sweepCfg.startHz / 1e6)}-${Math.round(sweepCfg.stopHz / 1e6)}MHz.s1p`;
+    a.download = `webvna_${Math.round(sweepCfg.startHz / 1e6)}-${Math.round(sweepCfg.stopHz / 1e6)}MHz.s1p`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -498,7 +498,7 @@ export default function App() {
     // Header
     ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
     ctx.font = 'bold 20px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText(`LiteVNA Web — ${dataSourceLabel}`, pad, 32);
+    ctx.fillText(`WebVNA — ${dataSourceLabel}`, pad, 32);
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText(
@@ -538,7 +538,7 @@ export default function App() {
 
     const a = document.createElement('a');
     a.href = out.toDataURL('image/png');
-    a.download = `litevna_report_${Date.now()}.png`;
+    a.download = `webvna_report_${Date.now()}.png`;
     a.click();
   };
 
@@ -650,7 +650,7 @@ export default function App() {
           )}
           <div className="flex items-center gap-1.5 mr-1">
             <Activity className="w-4 h-4 text-sky-500" />
-            <span className="text-sm font-bold tracking-tight hidden sm:inline">LiteVNA Web</span>
+            <span className="text-sm font-bold tracking-tight hidden sm:inline">WebVNA</span>
           </div>
 
           <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">

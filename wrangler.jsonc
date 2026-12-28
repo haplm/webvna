@@ -9,6 +9,11 @@
   },
   "routes": [
     {
+      "pattern": "webvna.app",
+      "custom_domain": true,
+      "zone_name": "webvna.app"
+    },
+    {
       "pattern": "litevna-web.hapl.cz",
       "custom_domain": true,
       "zone_name": "hapl.cz"

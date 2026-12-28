@@ -345,7 +345,7 @@ export function parseTouchstone(text: string): SweepPoint[] {
   return points;
 }
 
-export function exportTouchstoneS1P(points: SweepPoint[], comment = 'LiteVNA Web'): string {
+export function exportTouchstoneS1P(points: SweepPoint[], comment = 'WebVNA (https://webvna.app)'): string {
   const lines = [
     `! ${comment}`,
     `! Exported ${new Date().toISOString()}`,
@@ -357,7 +357,7 @@ export function exportTouchstoneS1P(points: SweepPoint[], comment = 'LiteVNA Web
   return lines.join('\n') + '\n';
 }
 
-export function exportTouchstoneS2P(points: SweepPoint[], comment = 'LiteVNA Web'): string {
+export function exportTouchstoneS2P(points: SweepPoint[], comment = 'WebVNA (https://webvna.app)'): string {
   const lines = [
     `! ${comment}`,
     `! Exported ${new Date().toISOString()}`,
