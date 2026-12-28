@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -130,6 +130,7 @@ export const ManualContent: React.FC<ManualContentProps> = ({
   onSelect,
   onBackHome,
 }) => {
+  const articleRef = useRef<HTMLElement>(null);
   const idx = Math.max(
     0,
     MANUAL_SECTIONS.findIndex((s) => s.id === activeId)
@@ -138,8 +139,17 @@ export const ManualContent: React.FC<ManualContentProps> = ({
   const prev = idx > 0 ? MANUAL_SECTIONS[idx - 1] : null;
   const next = idx < MANUAL_SECTIONS.length - 1 ? MANUAL_SECTIONS[idx + 1] : null;
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    let el: HTMLElement | null = articleRef.current;
+    while (el) {
+      if (el.scrollTop > 0) el.scrollTop = 0;
+      el = el.parentElement;
+    }
+  }, [activeId]);
+
   return (
-    <article className="webvna-docs-article">
+    <article ref={articleRef} className="webvna-docs-article">
       <VStack gap={5}>
         <VStack gap={2}>
           <HStack gap={2} align="center" justify="between" wrap="wrap">
