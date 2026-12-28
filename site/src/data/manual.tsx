@@ -12,6 +12,13 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Stack';
 import { Table } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
+import {
+  CalibrationPlaneDiagram,
+  DocScreenshot,
+  FilterChokeWiringDiagram,
+  SmithGuideDiagram,
+  TdrWiringDiagram,
+} from '../components/ManualVisuals';
 
 export interface ManualSection {
   id: string;
@@ -47,6 +54,12 @@ export const MANUAL_SECTIONS: ManualSection[] = [
           status="info"
           title="Try it right away without hardware"
           description={`Open ${APP_URL} and click Sweep without plugging in a VNA to explore every chart, band preset, TDR view, and multi-antenna comparison using realistic synthetic RF data.`}
+        />
+
+        <DocScreenshot
+          src="/images/analyzer.jpg"
+          alt="WebVNA Analyzer workspace with DJI O4 5.1 and 5.8 GHz Band Match, Smith Chart, Return Loss, and VSWR"
+          caption="WebVNA Analyzer running in the browser: left Band Match sidebar, 3-chart S11 layout (Smith, Return Loss, VSWR), and single-row instrument toolbar."
         />
 
         <Heading level={2}>Supported Browsers</Heading>
@@ -213,6 +226,14 @@ ls -l /dev/ttyACM*`}
           reflow to fill your screen.
         </Text>
 
+        <DocScreenshot
+          src="/images/analyzer.jpg"
+          alt="WebVNA Analyzer showing 3-chart S11 layout and More menu"
+          caption="Analyzer mode with Band Match sidebar, Smith Chart, Return Loss, and VSWR charts. Use Charts (N) to toggle charts or enable Gaussian trace smoothing."
+        />
+
+        <SmithGuideDiagram />
+
         <Heading level={2}>Configuring Charts &amp; Trace Smoothing</Heading>
         <Text type="body" display="block">
           Open the <strong>Charts (N)</strong> menu in the top-right toolbar to pick a layout preset
@@ -294,6 +315,12 @@ ls -l /dev/ttyACM*`}
           question: <em>&ldquo;Is this antenna too long or too short, and by how much?&rdquo;</em>
         </Text>
 
+        <DocScreenshot
+          src="/images/tune.jpg"
+          alt="WebVNA Antenna Check and Acoustic Live Tune workspace on DJI O4 5.1 GHz"
+          caption="Live Tune measuring a real 5 GHz antenna on LiteVNA-64: Band Avg SWR 1.39 (EXCELLENT), global resonance dip marker, and hands-free Acoustic Live Tune panel."
+        />
+
         <Heading level={2}>Workflow</Heading>
         <ol className="webvna-docs-list">
           <li>
@@ -356,6 +383,8 @@ ls -l /dev/ttyACM*`}
           The <strong>Cable</strong> workspace provides two DipStick-style diagnostic tools using
           Port 1 (<Code>S11</Code>):
         </Text>
+
+        <TdrWiringDiagram />
 
         <Heading level={2}>1. Cable Check (TDR &amp; Attenuation)</Heading>
         <Text type="body" display="block">
@@ -444,6 +473,8 @@ ls -l /dev/ttyACM*`}
           <strong>Port 1</strong> and <strong>Port 2</strong> (<Code>S21</Code>).
         </Text>
 
+        <FilterChokeWiringDiagram />
+
         <Heading level={2}>1-Click THRU Normalization</Heading>
         <Text type="body" display="block">
           Before measuring a filter or choke, connect your Port 1 and Port 2 test cables directly
@@ -502,6 +533,12 @@ ls -l /dev/ttyACM*`}
           differences. <strong>Compare</strong> lets you catalog every individual unit and pick the
           best performer for each band or channel.
         </Text>
+
+        <DocScreenshot
+          src="/images/compare.jpg"
+          alt="WebVNA Compare mode overlaying two MOMODA 2 antenna units (#1 vs #2) on VSWR, Return Loss, and Smith Chart"
+          caption="Comparing two units of the same antenna model (MOMODA 2 #1 vs #2) across DJI O4 5.1 GHz and 5.8 GHz bands with a synchronized Ch1 comparison marker."
+        />
 
         <Heading level={2}>Saving Individual Units (#1, #2, …)</Heading>
         <ol className="webvna-docs-list">
@@ -617,8 +654,11 @@ ls -l /dev/ttyACM*`}
           A VNA is only as accurate as its calibration plane. WebVNA supports both{' '}
           <strong>on-device calibration</strong> (automatically applied by stock LiteVNA-64 and
           DipStick firmware) and an optional <strong>Browser 1-Port SOL Calibration</strong> (click{' '}
-          <strong>Cal</strong> in the toolbar) for custom test fixtures or uncalibrated sweeps.
+          <strong>Tools → 1-Port SOL Calibration</strong>) for custom test fixtures or uncalibrated
+          sweeps.
         </Text>
+
+        <CalibrationPlaneDiagram />
 
         <Heading level={2}>Best Practices at 2.4 – 6 GHz</Heading>
         <ul className="webvna-docs-list">
