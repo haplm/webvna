@@ -1060,9 +1060,11 @@ ls -l /dev/ttyACM*`}
           <VStack gap={2} paddingBlockStart={2}>
             <Text type="supporting" display="block">
               100% locally inside your browser (<Code>IndexedDB</Code> for saved antenna sweeps,{' '}
-              <Code>localStorage</Code> for band presets, layout, and browser calibration). WebVNA
-              has no backend server, no database, no analytics, and no cookies — your RF
-              measurements never leave your computer.
+              <Code>localStorage</Code> for band presets, layout, and browser calibration).{' '}
+              <Code>app.webvna.app</Code> has no backend server, no database, no analytics scripts,
+              and no cookies — your RF measurements never leave your computer. This documentation
+              site (<Code>webvna.app</Code>) uses cookieless Cloudflare Web Analytics strictly for
+              aggregate pageview counts with no cookies or personal data.
             </Text>
           </VStack>
         </Collapsible>
@@ -1083,7 +1085,29 @@ ls -l /dev/ttyACM*`}
         <Banner
           status="success"
           title="Zero-Server Security & Privacy Architecture"
-          description="WebVNA is served as pure static assets with a strict Content-Security-Policy (no third-party scripts, no external fonts, no trackers). Web Serial requires explicit user gesture and port selection for every session."
+          description="app.webvna.app is served as pure static assets with a strict script-src 'self' Content-Security-Policy (zero third-party scripts, zero external fonts, zero trackers). Web Serial requires explicit user gesture and port selection for every session."
+        />
+
+        <Banner
+          status="info"
+          title="Found a bug or missing an RF band?"
+          description="WebVNA is open source on GitHub. Report USB/firmware quirks, suggest new EU/US RF band sets, or attach a .s1p file in our structured issue tracker."
+          endContent={
+            <HStack gap={2}>
+              <Button
+                variant="secondary"
+                size="sm"
+                label="GitHub Repo"
+                href="https://github.com/haplm/webvna"
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                label="Report Issue"
+                href="https://github.com/haplm/webvna/issues/new/choose"
+              />
+            </HStack>
+          }
         />
       </VStack>
     ),

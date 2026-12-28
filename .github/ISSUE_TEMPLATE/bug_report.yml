@@ -1,0 +1,93 @@
+name: Bug Report
+description: Report a bug, USB/Web Serial issue, or incorrect measurement in WebVNA
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please check the [Troubleshooting FAQ](https://webvna.app/docs/faq) first.
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: VNA Hardware
+      options:
+        - LiteVNA-64
+        - LiteVNA-62
+        - NanoVNA-V2 / S-A-A-2
+        - No hardware (Demo / Touchstone .s1p/.s2p)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: VNA Firmware Version
+      description: Optional, if applicable (e.g., Stock v1.3.42, DipStick 2.1 + PC-Link)
+      placeholder: Stock v1.3.42 / DipStick 2.1
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Chrome / Chromium
+        - Microsoft Edge
+        - Brave
+        - Arc
+        - Safari / Firefox (offline viewer)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS
+        - Windows 11
+        - Windows 10
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Affected Area
+      options:
+        - USB Connection / Web Serial
+        - Analyzer (Charts / Sweep / Delay / SOL Cal)
+        - Tune (Antenna Check / Acoustic Audio)
+        - Cable (TDR / Coax Z0)
+        - Filter & Choke Check
+        - Compare & Antenna Library
+        - RF Catalog / Bands / Markers
+        - Export / Import (.s1p, .s2p, PNG)
+        - Documentation (webvna.app)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Clear steps to reproduce the issue.
+      placeholder: |
+        1. Connect LiteVNA-64 and set sweep 5.0–6.0 GHz (201 pts)
+        2. Switch to ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual_expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, Touchstone Files, or Console Errors
+      description: Drag and drop screenshots or .s1p/.s2p files here, or paste any browser DevTools console error.
+      render: text

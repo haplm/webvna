@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 WebVNA User Manual & FAQ
+    url: https://webvna.app/docs/overview
+    about: Setup instructions, mode walkthroughs, and USB troubleshooting.
+  - name: 🎓 RF & VNA Concepts Guide
+    url: https://webvna.app/docs/rf-basics
+    about: Plain-English explanations of SWR, Return Loss, Smith Chart, Calibration Plane, and TDR.
+  - name: 🚀 Launch WebVNA App
+    url: https://app.webvna.app
+    about: Open the browser-based VNA client directly.

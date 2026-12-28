@@ -25,6 +25,8 @@ import { Text } from '@astryxdesign/core/Text';
 import { VnaHeroPreview } from '../components/VnaHeroPreview';
 
 const APP_URL = 'https://app.webvna.app';
+const GITHUB_URL = 'https://github.com/haplm/webvna';
+const ISSUES_URL = 'https://github.com/haplm/webvna/issues/new/choose';
 
 interface LandingPageProps {
   onOpenDocs: (sectionId?: string) => void;
@@ -274,7 +276,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
                 },
                 {
                   item: 'Data & Privacy',
-                  detail: '100% client-side execution. No accounts, no backend database, no analytics, no cookies. Measurements stay in local IndexedDB.',
+                  detail: '100% client-side execution. app.webvna.app runs zero analytics, cookies, or trackers — measurements stay in local IndexedDB. Docs (webvna.app) uses cookieless Cloudflare Web Analytics.',
                 },
                 {
                   item: 'File Formats',
@@ -320,8 +322,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
             <HStack gap={2} wrap="wrap">
               <Button variant="ghost" size="sm" label="User Manual" onClick={() => onOpenDocs('overview')} />
               <Button variant="ghost" size="sm" label="RF Concepts Guide" onClick={() => onOpenDocs('rf-basics')} />
-              <Button variant="ghost" size="sm" label="Calibration Tips" onClick={() => onOpenDocs('calibration')} />
               <Button variant="ghost" size="sm" label="FAQ & Privacy" onClick={() => onOpenDocs('faq')} />
+              <Button variant="ghost" size="sm" label="GitHub" href={GITHUB_URL} />
+              <Button variant="ghost" size="sm" label="Report Issue" href={ISSUES_URL} />
               <Button variant="secondary" size="sm" label="Open App" href={APP_URL} />
             </HStack>
           </HStack>

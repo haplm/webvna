@@ -4,6 +4,7 @@ import {
   Battery,
   BookOpen,
   Bookmark,
+  Bug,
   Cable,
   Camera,
   Clock,
@@ -1147,6 +1148,17 @@ export default function App() {
                   >
                     <BookOpen className="w-3.5 h-3.5 text-sky-400" />
                     User Manual (webvna.app)
+                  </a>
+
+                  <a
+                    href="https://github.com/haplm/webvna/issues/new/choose"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMorePopoverOpen(false)}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-left"
+                  >
+                    <Bug className="w-3.5 h-3.5 text-emerald-400" />
+                    Report Issue / GitHub
                   </a>
 
                   {installPrompt && (

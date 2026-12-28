@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, BookOpen, Home, Moon, Sun } from 'lucide-react';
+import { ArrowRight, BookOpen, Github, Home, Moon, Sun } from 'lucide-react';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Button } from '@astryxdesign/core/Button';
 import { Theme } from '@astryxdesign/core/theme';
@@ -11,6 +11,7 @@ import { LandingPage } from './pages/LandingPage';
 import { ManualContent, ManualSideNav } from './pages/ManualPage';
 
 const APP_URL = 'https://app.webvna.app';
+const GITHUB_URL = 'https://github.com/haplm/webvna';
 
 type RouteState =
   | { page: 'home' }
@@ -45,6 +46,21 @@ export default function App() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    let title = 'WebVNA — Browser Vector Network Analyzer & User Manual';
+    let canonical = 'https://webvna.app/';
+    if (route.page === 'docs') {
+      const sec = MANUAL_SECTIONS.find((s) => s.id === route.sectionId);
+      if (sec) {
+        title = `${sec.shortTitle} — WebVNA User Manual`;
+        canonical = `https://webvna.app/docs/${sec.id}`;
+      }
+    }
+    document.title = title;
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (link) link.href = canonical;
+  }, [route]);
 
   const toggleMode = () => {
     setMode((prev) => {
@@ -105,6 +121,14 @@ export default function App() {
       }
       endContent={
         <HStack gap={2} align="center">
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            label="GitHub repository & issue tracker"
+            icon={<Github size={16} />}
+            href={GITHUB_URL}
+          />
           <Button
             variant="ghost"
             size="sm"

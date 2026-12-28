@@ -1,0 +1,39 @@
+name: Feature Request / New RF Band
+description: Suggest a new feature, hardware protocol, or EU/US RF band set for the catalog
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New RF Band / Channel Set (RF Catalog)
+        - VNA Hardware / Protocol Support
+        - Measurement / Analysis Feature
+        - Charts / UI / Export
+        - Documentation / RF Concepts Guide
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to accomplish?
+      description: Describe the use case or missing RF band/tool.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details / Exact Frequencies (for RF Bands)
+      description: |
+        For RF Catalog requests, please include:
+        - Region (EU / US / Global)
+        - Band start & stop frequencies (MHz / GHz)
+        - Key channel center frequencies (if applicable)
+      placeholder: |
+        Example:
+        Region: EU
+        Band: 433.05 – 434.79 MHz
+        Channels: ...
