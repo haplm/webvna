@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutGrid,
   Moon,
+  MoreHorizontal,
   PanelLeft,
   Play,
   Radio,
@@ -142,6 +143,8 @@ export default function App() {
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
   const [selectedCharts, setSelectedCharts] = useState<ChartId[]>(loadInitialCharts);
   const [chartsPopoverOpen, setChartsPopoverOpen] = useState(false);
+  const [toolsPopoverOpen, setToolsPopoverOpen] = useState(false);
+  const [morePopoverOpen, setMorePopoverOpen] = useState(false);
   const [maximizedChart, setMaximizedChart] = useState<ChartId | null>(null);
 
   const [sweepCfg, setSweepCfg] = useState<SweepConfig>(() =>
@@ -163,7 +166,6 @@ export default function App() {
 
   // Electrical delay (ps), smoothing & chart zoom
   const [delayPs, setDelayPs] = useState<number>(() => loadJson('lv_delay_ps', 0));
-  const [delayPopoverOpen, setDelayPopoverOpen] = useState(false);
   const [smoothWindow, setSmoothWindow] = useState<number>(() => loadJson('lv_smooth_v1', 0));
   const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
 
@@ -632,10 +634,10 @@ export default function App() {
         if (file) void loadTouchstoneFile(file);
       }}
     >
-      {/* Top Action Toolbar */}
-      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 py-2 flex flex-wrap items-center gap-2 relative z-30">
-        {/* Brand & View Mode Switcher */}
-        <div className="flex items-center gap-2">
+      {/* Top Action Toolbar (Single-row pro instrument header) */}
+      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 py-1.5 flex items-center gap-2 relative z-30 overflow-x-auto lg:overflow-visible whitespace-nowrap">
+        {/* LEFT: Sidebar toggle, Brand & Mode Switcher */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {viewMode === 'analyzer' && (
             <button
               onClick={() => setShowSidebar((v) => !v)}
@@ -657,7 +659,7 @@ export default function App() {
             className="flex items-center gap-1.5 mr-1 hover:opacity-85 transition-opacity"
           >
             <Activity className="w-4 h-4 text-sky-500" />
-            <span className="text-sm font-bold tracking-tight hidden sm:inline">WebVNA</span>
+            <span className="text-sm font-bold tracking-tight hidden xl:inline">WebVNA</span>
           </a>
 
           <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
@@ -722,249 +724,271 @@ export default function App() {
           </div>
         </div>
 
-        {/* Connect USB */}
-        <button
-          onClick={() => void toggleConnect()}
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer transition-colors ${
-            device
-              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/25'
-              : 'bg-sky-600 text-white border-transparent hover:bg-sky-500'
-          }`}
-          title={
-            isWebSerialSupported()
-              ? 'Connect LiteVNA-64 / NanoVNA-V2 over Web Serial'
-              : 'Web Serial requires Chrome, Edge, Brave, or Arc'
-          }
-        >
-          <Usb className="w-3.5 h-3.5" />
-          <span>{device ? device.name : 'Connect'}</span>
-          {device && device.vbatMv > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85 ml-0.5">
-              <Battery className="w-3 h-3" />
-              {(device.vbatMv / 1000).toFixed(2)}V
-            </span>
-          )}
-        </button>
+        <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 shrink-0 hidden md:block" />
 
-        {/* Range Pill */}
-        <button
-          onClick={() => setSweepModalOpen(true)}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
-          title="Configure Sweep Start / Stop / Points / Averaging"
-        >
-          <Sliders className="w-3.5 h-3.5 text-sky-500" />
-          <span>
-            {formatFreqShort(sweepCfg.startHz)} – {formatFreqShort(sweepCfg.stopHz)} · {sweepCfg.points} pts
-          </span>
-        </button>
-
-        {/* Sweep controls */}
-        <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden">
+        {/* CENTER: Hardware & Sweep Engine */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
-            onClick={() => void runSingleSweep()}
-            disabled={sweeping}
-            className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-sky-600 hover:text-white disabled:opacity-40 flex items-center gap-1 cursor-pointer transition-colors"
-            title="Run single sweep"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            Sweep
-          </button>
-          <button
-            onClick={toggleContinuous}
-            disabled={!device}
-            className={`px-2 py-1.5 text-xs font-medium border-l border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer disabled:opacity-40 ${
-              continuous
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+            onClick={() => void toggleConnect()}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer transition-colors ${
+              device
+                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/25'
+                : 'bg-sky-600 text-white border-transparent hover:bg-sky-500'
             }`}
-            title="Continuous live sweep"
+            title={
+              isWebSerialSupported()
+                ? 'Connect LiteVNA-64 / NanoVNA-V2 over Web Serial'
+                : 'Web Serial requires Chrome, Edge, Brave, or Arc'
+            }
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${continuous ? 'animate-spin' : ''}`} />
-            Live
+            <Usb className="w-3.5 h-3.5" />
+            <span>{device ? device.name : 'Connect'}</span>
+            {device && device.vbatMv > 0 && (
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85">
+                <Battery className="w-3 h-3" />
+                {(device.vbatMv / 1000).toFixed(2)}V
+              </span>
+            )}
           </button>
-          {sweeping && (
+
+          <button
+            onClick={() => setSweepModalOpen(true)}
+            className="px-2 py-1.5 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+            title="Configure Sweep Start / Stop / Points / Averaging"
+          >
+            <Sliders className="w-3.5 h-3.5 text-sky-500" />
+            <span>
+              {formatFreqShort(sweepCfg.startHz)}–{formatFreqShort(sweepCfg.stopHz)} · {sweepCfg.points}
+            </span>
+          </button>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden">
             <button
-              onClick={stopSweep}
-              className="px-2 py-1.5 text-xs font-semibold bg-rose-600 text-white border-l border-rose-500 flex items-center gap-1 cursor-pointer"
+              onClick={() => void runSingleSweep()}
+              disabled={sweeping}
+              className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-sky-600 hover:text-white disabled:opacity-40 flex items-center gap-1 cursor-pointer transition-colors"
+              title="Run single sweep"
             >
-              <Square className="w-3 h-3 fill-current" />
-              {progress}%
+              <Play className="w-3.5 h-3.5 fill-current" />
+              Sweep
             </button>
-          )}
+            <button
+              onClick={toggleContinuous}
+              disabled={!device}
+              className={`px-2 py-1.5 text-xs font-medium border-l border-slate-300 dark:border-slate-700 flex items-center gap-1 cursor-pointer disabled:opacity-40 ${
+                continuous
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+              title="Continuous live sweep"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${continuous ? 'animate-spin' : ''}`} />
+              Live
+            </button>
+            {sweeping && (
+              <button
+                onClick={stopSweep}
+                className="px-2 py-1.5 text-xs font-semibold bg-rose-600 text-white border-l border-rose-500 flex items-center gap-1 cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                {progress}%
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={() => setSaveModalOpen(true)}
+            disabled={!points.length}
+            className="px-2 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/40 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            title="Save current antenna measurement (model name & unit #) for comparison"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save</span>
+          </button>
         </div>
 
-        {/* Save Antenna to Library */}
-        <button
-          onClick={() => setSaveModalOpen(true)}
-          disabled={!points.length}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/40 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
-          title="Save current antenna measurement (with model name & unit #) for comparison"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>Save Antenna</span>
-        </button>
-
-        {/* Bands & Markers pills */}
-        <button
-          onClick={() => setCatalogModal({ open: true, tab: 'bands' })}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
-          title={bands.filter((b) => b.enabled).map((b) => b.name).join('\n') || 'Configure RF bands'}
-        >
-          <Layers className="w-3.5 h-3.5 text-amber-400" />
-          <span>Bands: {summarizeBandsShort(bands)}</span>
-        </button>
-
-        {viewMode === 'analyzer' && (
+        {/* RIGHT: Bands, Charts, Tools & More Menu */}
+        <div className="flex items-center gap-1.5 ml-auto shrink-0">
+          {/* Unified Bands & Markers button */}
           <button
-            onClick={() => setCatalogModal({ open: true, tab: 'markers' })}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+            onClick={() => setCatalogModal({ open: true, tab: 'bands' })}
+            className="px-2 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+            title={
+              (bands.filter((b) => b.enabled).map((b) => b.name).join('\n') || 'Configure RF bands') +
+              (markers.length ? `\nMarkers: ${markers.length}` : '')
+            }
           >
-            <Bookmark className="w-3.5 h-3.5 text-rose-400" />
-            <span>Markers ({markers.length})</span>
+            <Layers className="w-3.5 h-3.5 text-amber-400" />
+            <span className="max-w-[130px] truncate">{summarizeBandsShort(bands)}</span>
+            {markers.length > 0 && (
+              <span className="text-[10px] font-mono px-1 rounded bg-rose-500/20 text-rose-400">
+                M{markers.length}
+              </span>
+            )}
           </button>
-        )}
 
-        {/* Right group */}
-        <div className="flex items-center gap-1.5 ml-auto">
+          {/* Charts & Smoothing popover (Analyzer) */}
           {viewMode === 'analyzer' && (
-            <>
-              {/* Charts / Layout popover button (always visible) */}
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setChartsPopoverOpen((v) => !v);
-                    setDelayPopoverOpen(false);
-                  }}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
-                    chartsPopoverOpen
-                      ? 'border-sky-500 bg-sky-500/15 text-sky-400'
-                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/70'
-                  }`}
-                  title="Choose visible charts & layout"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />
-                  <span>
-                    Charts ({selectedCharts.length}){smoothWindow > 0 ? ' · Smooth' : ''}
-                  </span>
-                </button>
-
-                {chartsPopoverOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-30"
-                      onClick={() => setChartsPopoverOpen(false)}
-                    />
-                    <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-3 text-xs z-40">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">
-                        Visible Charts
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {LAYOUT_PRESETS.map((l) => {
-                          const isMatch =
-                            l.charts.length === selectedCharts.length &&
-                            l.charts.every((c, i) => selectedCharts[i] === c);
-                          return (
-                            <button
-                              key={l.id}
-                              onClick={() => setSelectedCharts(l.charts)}
-                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
-                                isMatch
-                                  ? 'bg-sky-600 text-white border-transparent'
-                                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
-                              }`}
-                            >
-                              {l.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="border-t border-slate-200 dark:border-slate-800 pt-2 space-y-1">
-                        {ALL_CHARTS.map((c) => {
-                          const checked = selectedCharts.includes(c.id);
-                          return (
-                            <label
-                              key={c.id}
-                              className="flex items-start gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                disabled={checked && selectedCharts.length <= 1}
-                                onChange={() => toggleChart(c.id)}
-                                className="mt-0.5 accent-sky-500"
-                              />
-                              <div>
-                                <div className="font-medium text-slate-800 dark:text-slate-200">
-                                  {c.label}
-                                </div>
-                                <div className="text-[10px] text-slate-500">{c.desc}</div>
-                              </div>
-                            </label>
-                          );
-                        })}
-                      </div>
-                      <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            Trace Smoothing
-                          </span>
-                          <span className="text-[10px] font-mono text-slate-500">
-                            {smoothWindow > 0 ? `${smoothWindow}-pt Gauss` : 'Raw'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-5 gap-1">
-                          {SMOOTH_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.value}
-                              onClick={() => setSmoothWindow(opt.value)}
-                              title={opt.desc}
-                              className={`py-1 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
-                                smoothWindow === opt.value
-                                  ? 'bg-sky-600 text-white border-transparent font-semibold'
-                                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                        <p className="text-[10px] text-slate-500">
-                          Non-destructive complex S11/S21 filter. Saved antennas &amp; .s1p exports keep raw data.
-                        </p>
-                      </div>
-                    </div>
-                  </>
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setChartsPopoverOpen((v) => !v);
+                  setToolsPopoverOpen(false);
+                  setMorePopoverOpen(false);
+                }}
+                className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
+                  chartsPopoverOpen || smoothWindow > 0
+                    ? 'border-sky-500/70 bg-sky-500/15 text-sky-400'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/70'
+                }`}
+                title="Choose visible charts & trace smoothing"
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />
+                <span>Charts ({selectedCharts.length})</span>
+                {smoothWindow > 0 && (
+                  <span className="text-[10px] font-mono opacity-85">· S</span>
                 )}
-              </div>
+              </button>
 
-              {/* Electrical Delay popover button */}
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setDelayPopoverOpen((v) => !v);
-                    setChartsPopoverOpen(false);
-                  }}
-                  className={`px-2 py-1.5 rounded-lg text-xs font-mono border flex items-center gap-1 cursor-pointer ${
-                    delayPs !== 0
-                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-400'
-                      : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                  }`}
-                  title="Electrical Delay / Port Extension (de-embed SMA adapter or pigtail)"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>{delayPs !== 0 ? `${delayPs}ps` : 'Delay'}</span>
-                </button>
+              {chartsPopoverOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setChartsPopoverOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2 w-64 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-3 text-xs z-40 whitespace-normal">
+                    <div className="font-semibold text-slate-800 dark:text-slate-200">
+                      Visible Charts
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {LAYOUT_PRESETS.map((l) => {
+                        const isMatch =
+                          l.charts.length === selectedCharts.length &&
+                          l.charts.every((c, i) => selectedCharts[i] === c);
+                        return (
+                          <button
+                            key={l.id}
+                            onClick={() => setSelectedCharts(l.charts)}
+                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                              isMatch
+                                ? 'bg-sky-600 text-white border-transparent'
+                                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                            }`}
+                          >
+                            {l.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-800 pt-2 space-y-1">
+                      {ALL_CHARTS.map((c) => {
+                        const checked = selectedCharts.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className="flex items-start gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/70 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={checked && selectedCharts.length <= 1}
+                              onChange={() => toggleChart(c.id)}
+                              className="mt-0.5 accent-sky-500"
+                            />
+                            <div>
+                              <div className="font-medium text-slate-800 dark:text-slate-200">
+                                {c.label}
+                              </div>
+                              <div className="text-[10px] text-slate-500">{c.desc}</div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          Trace Smoothing
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          {smoothWindow > 0 ? `${smoothWindow}-pt Gauss` : 'Raw'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1">
+                        {SMOOTH_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            onClick={() => setSmoothWindow(opt.value)}
+                            title={opt.desc}
+                            className={`py-1 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
+                              smoothWindow === opt.value
+                                ? 'bg-sky-600 text-white border-transparent font-semibold'
+                                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-slate-500">
+                        Non-destructive complex S11/S21 filter. Saved antennas &amp; .s1p exports keep raw data.
+                      </p>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
-                {delayPopoverOpen && (
-                  <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-2.5 text-xs z-40">
+          {/* RF Tools popover (Calibration, Electrical Delay, Reference Trace, Markers) */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setToolsPopoverOpen((v) => !v);
+                setChartsPopoverOpen(false);
+                setMorePopoverOpen(false);
+              }}
+              className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
+                delayPs !== 0 || referencePoints || (useBrowserCal && calibration)
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-400'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/70'
+              }`}
+              title="Calibration, Electrical Delay, Reference Trace & Markers"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>
+                {delayPs !== 0
+                  ? `${delayPs}ps`
+                  : useBrowserCal && calibration
+                    ? 'Cal'
+                    : referencePoints
+                      ? 'Ref'
+                      : 'Tools'}
+              </span>
+            </button>
+
+            {toolsPopoverOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setToolsPopoverOpen(false)}
+                />
+                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-3 space-y-3 text-xs z-40 whitespace-normal">
+                  {/* Electrical Delay */}
+                  <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold">Electrical Delay (Port Ext.)</span>
-                      <button
-                        onClick={() => setDelayPs(0)}
-                        className="text-sky-500 hover:text-sky-400 cursor-pointer"
-                      >
-                        Reset 0
-                      </button>
+                      <span className="font-semibold flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-amber-400" />
+                        Electrical Delay (Port Ext.)
+                      </span>
+                      {delayPs !== 0 && (
+                        <button
+                          onClick={() => setDelayPs(0)}
+                          className="text-sky-500 hover:text-sky-400 cursor-pointer"
+                        >
+                          Reset 0
+                        </button>
+                      )}
                     </div>
                     <input
                       type="range"
@@ -987,40 +1011,61 @@ export default function App() {
                       </div>
                       <span className="text-slate-500">≈ {delayMm} mm (VF 0.70)</span>
                     </div>
-                    <p className="text-[11px] text-slate-500">
-                      Positive delay shifts the reference plane forward through an adapter/pigtail toward the antenna.
-                    </p>
                   </div>
-                )}
-              </div>
 
-              <button
-                onClick={() => setReferencePoints((prev) => (prev ? null : [...points]))}
-                className={`px-2 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
-                  referencePoints
-                    ? 'border-pink-500/60 bg-pink-500/15 text-pink-400'
-                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                }`}
-                title="Freeze current sweep as dashed Reference trace"
-              >
-                {referencePoints ? 'Clear Ref' : 'Set Ref'}
-              </button>
-            </>
-          )}
+                  {/* Quick RF Actions */}
+                  <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 space-y-1.5">
+                    <button
+                      onClick={() => {
+                        setToolsPopoverOpen(false);
+                        setCalModalOpen(true);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 font-medium">
+                        <Wrench className="w-3.5 h-3.5 text-emerald-400" />
+                        1-Port SOL Calibration
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        {useBrowserCal && calibration ? 'ACTIVE' : 'Off'}
+                      </span>
+                    </button>
 
-          <button
-            onClick={() => setCalModalOpen(true)}
-            className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
-              useBrowserCal && calibration
-                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
-                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-            }`}
-            title="1-Port SOL Calibration"
-          >
-            <Wrench className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Cal</span>
-          </button>
+                    <button
+                      onClick={() => setReferencePoints((prev) => (prev ? null : [...points]))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 font-medium">
+                        <Activity className="w-3.5 h-3.5 text-pink-400" />
+                        {referencePoints ? 'Clear Reference Trace' : 'Freeze Reference Trace'}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        {referencePoints ? 'ON' : 'Off'}
+                      </span>
+                    </button>
 
+                    <button
+                      onClick={() => {
+                        setToolsPopoverOpen(false);
+                        setCatalogModal({ open: true, tab: 'markers' });
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500/60 flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 font-medium">
+                        <Bookmark className="w-3.5 h-3.5 text-rose-400" />
+                        Standalone Markers
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        {markers.length}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Hidden Touchstone file input */}
           <input
             ref={fileInputRef}
             type="file"
@@ -1032,61 +1077,111 @@ export default function App() {
               e.target.value = '';
             }}
           />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
-            title="Import Touchstone (.s1p / .s2p)"
-          >
-            <Upload className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleExportS1P}
-            className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
-            title="Export Touchstone (.s1p)"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </button>
-          {viewMode === 'analyzer' && (
-            <button
-              onClick={handleExportPng}
-              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
-              title="Export PNG report (charts + Band Match summary)"
-            >
-              <Camera className="w-3.5 h-3.5" />
-            </button>
-          )}
 
-          {installPrompt && (
+          {/* More Menu (Import/Export, PNG, Install PWA, Docs, Theme) */}
+          <div className="relative">
             <button
-              onClick={async () => {
-                await installPrompt.prompt();
-                await installPrompt.userChoice;
-                setInstallPrompt(null);
+              onClick={() => {
+                setMorePopoverOpen((v) => !v);
+                setChartsPopoverOpen(false);
+                setToolsPopoverOpen(false);
               }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer"
+              className={`p-1.5 rounded-lg border cursor-pointer ${
+                morePopoverOpen
+                  ? 'border-sky-500 bg-sky-500/15 text-sky-400'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500/70'
+              }`}
+              title="Import / Export, PNG Report, Manual & Theme"
             >
-              Install App
+              <MoreHorizontal className="w-4 h-4" />
             </button>
-          )}
 
-          <a
-            href="https://webvna.app/docs/overview"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-2 py-1.5 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 flex items-center gap-1"
-            title="Open WebVNA User Manual"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden sm:inline">Docs</span>
-          </a>
+            {morePopoverOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setMorePopoverOpen(false)}
+                />
+                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 space-y-0.5 text-xs z-40 whitespace-normal">
+                  <button
+                    onClick={() => {
+                      setMorePopoverOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-slate-400" />
+                    Import Touchstone (.s1p / .s2p)
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMorePopoverOpen(false);
+                      handleExportS1P();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
+                  >
+                    <Download className="w-3.5 h-3.5 text-slate-400" />
+                    Export Touchstone (.s1p)
+                  </button>
+                  {viewMode === 'analyzer' && (
+                    <button
+                      onClick={() => {
+                        setMorePopoverOpen(false);
+                        handleExportPng();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-slate-400" />
+                      Export PNG Report
+                    </button>
+                  )}
 
-          <button
-            onClick={() => setDark((d) => !d)}
-            className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500 cursor-pointer"
-            title="Toggle light/dark theme"
-          >
-            {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
+                  <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+
+                  <a
+                    href="https://webvna.app/docs/overview"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMorePopoverOpen(false)}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-left"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                    User Manual (webvna.app)
+                  </a>
+
+                  {installPrompt && (
+                    <button
+                      onClick={async () => {
+                        setMorePopoverOpen(false);
+                        await installPrompt.prompt();
+                        await installPrompt.userChoice;
+                        setInstallPrompt(null);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 font-semibold flex items-center gap-2 cursor-pointer text-left"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Install WebVNA App
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      setDark((d) => !d);
+                      setMorePopoverOpen(false);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
+                  >
+                    {dark ? (
+                      <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 text-sky-400" />
+                    )}
+                    {dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
