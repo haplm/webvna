@@ -26,7 +26,7 @@
   ],
   "vars": {
     "TURNSTILE_SITEKEY": "0x4AAAAAAHHSHKBXh6qKJsHU",
-    "TURNSTILE_HOSTNAMES": "app.webvna.app,webvna.app",
+    "TURNSTILE_HOSTNAMES": "app.webvna.app,webvna.app,litevna-web.hapl.cz",
     "ACCESS_TEAM_DOMAIN": "haplm.cloudflareaccess.com",
     "ACCESS_AUD": "4de90f584d50c89b89434b741c5f20fb5fb6f7c42e034a935cfc787cda0fbe58"
   },
