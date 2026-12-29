@@ -26,5 +26,5 @@ npm run dev
 
 ## Guidelines
 
-- Keep `app.webvna.app` (`src/` and `public/`) **100% client-side** with zero external network requests, zero third-party scripts, and zero analytics.
+- Keep all VNA communication, DSP/TDR math, and measurement storage **100% client-side** — never send user RF data or sweep files to any server.
 - Run `npm run build` (and `cd site && npm run build` if you edited docs) before opening a pull request.

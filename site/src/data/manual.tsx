@@ -1060,11 +1060,10 @@ ls -l /dev/ttyACM*`}
           <VStack gap={2} paddingBlockStart={2}>
             <Text type="supporting" display="block">
               100% locally inside your browser (<Code>IndexedDB</Code> for saved antenna sweeps,{' '}
-              <Code>localStorage</Code> for band presets, layout, and browser calibration).{' '}
-              <Code>app.webvna.app</Code> has no backend server, no database, no analytics scripts,
-              and no cookies — your RF measurements never leave your computer. This documentation
-              site (<Code>webvna.app</Code>) uses cookieless Cloudflare Web Analytics strictly for
-              aggregate pageview counts with no cookies or personal data.
+              <Code>localStorage</Code> for band presets, layout, and browser calibration). WebVNA
+              has no backend server, no accounts, and no cookies — your RF measurements never leave
+              your computer. We only use lightweight, cookieless Cloudflare Web Analytics to see
+              aggregate pageview counts (automatically ignored when running offline).
             </Text>
           </VStack>
         </Collapsible>
@@ -1085,7 +1084,7 @@ ls -l /dev/ttyACM*`}
         <Banner
           status="success"
           title="Zero-Server Security & Privacy Architecture"
-          description="app.webvna.app is served as pure static assets with a strict script-src 'self' Content-Security-Policy (zero third-party scripts, zero external fonts, zero trackers). Web Serial requires explicit user gesture and port selection for every session."
+          description="WebVNA is served as pure static assets with a strict Content-Security-Policy and zero cookies. All RF measurements and calibrations stay strictly on your device; Web Serial requires explicit user gesture and port selection for every session."
         />
 
         <Banner

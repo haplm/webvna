@@ -61,10 +61,10 @@ It combines a full multi-chart VNA workbench with practical, task-oriented workf
 
 ## Privacy & Security Architecture
 
-- **100% client-side:** `app.webvna.app` runs completely inside your browser with zero backend servers, zero accounts, zero cookies, and **zero analytics scripts** (enforced by a strict `script-src 'self'` Content-Security-Policy).
-- **Local storage only:** Saved antenna sweeps live in your browser's `IndexedDB`; preferences and optional browser calibrations live in `localStorage`. Your RF data never leaves your computer.
+- **100% client-side RF processing:** All VNA communication, sweep math, IFFT TDR, calibration, and charting run locally in your browser with zero backend servers, zero accounts, and zero cookies.
+- **Local storage only:** Saved antenna sweeps live in your browser's `IndexedDB`; preferences and optional browser calibrations live in `localStorage`. Your RF measurements never leave your computer.
 - **Explicit USB permission:** Web Serial requires a direct user click and explicit OS port selection.
-- **Docs site:** `webvna.app` uses cookieless Cloudflare Web Analytics (no cookies, no personal data) strictly for aggregate pageview counts on the landing page and manual.
+- **Cookieless traffic stats:** `webvna.app` and `app.webvna.app` use privacy-first, cookieless Cloudflare Web Analytics solely for aggregate visit counts (no cookies, no personal data, no RF data, and completely ignored offline).
 
 ---
 

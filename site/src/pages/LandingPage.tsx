@@ -276,7 +276,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
                 },
                 {
                   item: 'Data & Privacy',
-                  detail: '100% client-side execution. app.webvna.app runs zero analytics, cookies, or trackers — measurements stay in local IndexedDB. Docs (webvna.app) uses cookieless Cloudflare Web Analytics.',
+                  detail: '100% client-side RF processing. No accounts, no backend database, no cookies — measurements stay in local IndexedDB. Uses cookieless Cloudflare Web Analytics for basic visit counts only.',
                 },
                 {
                   item: 'File Formats',
