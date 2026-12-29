@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  CloudUpload,
+  Database,
   Download,
+  ExternalLink,
   Layers,
   Maximize2,
   Minimize2,
@@ -11,6 +16,12 @@ import {
   Trash2,
   Trophy,
 } from 'lucide-react';
+import {
+  fetchCommunityAntennaDetail,
+  fetchCommunityCatalog,
+  medianCurveToSweepPoints,
+  type CommunityAntenna,
+} from '../api/communityDb';
 import {
   SMOOTH_OPTIONS,
   cAbs,
@@ -46,10 +57,15 @@ interface CompareViewProps {
   smoothWindow: number;
   onSmoothChange: (win: number) => void;
   onSaveLive: () => void;
+  onShareLive: () => void;
+  onShareAntenna: (antenna: SavedAntenna) => void;
   onDeleteAntenna: (id: string) => void;
   onLoadIntoAnalyzer: (antenna: SavedAntenna) => void;
   onOpenBandsModal: () => void;
+  initialCommunitySlug?: string | null;
 }
+
+const COMMUNITY_COLORS = ['#c084fc', '#2dd4bf', '#fb7185', '#facc15', '#818cf8'];
 
 function swrTextColor(swr: number): string {
   if (swr <= 1.5) return 'text-emerald-400';
@@ -84,9 +100,12 @@ export const CompareView: React.FC<CompareViewProps> = ({
   smoothWindow,
   onSmoothChange,
   onSaveLive,
+  onShareLive,
+  onShareAntenna,
   onDeleteAntenna,
   onLoadIntoAnalyzer,
   onOpenBandsModal,
+  initialCommunitySlug,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     savedAntennas.length ? savedAntennas.slice(0, 4).map((a) => a.id) : ['__live']
@@ -96,6 +115,88 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const [bandFocusId, setBandFocusId] = useState<string>('all_bands');
   const [customZoom, setCustomZoom] = useState<[number, number] | null>(null);
   const [maximizedPanel, setMaximizedPanel] = useState<'vswr' | 'rl' | 'smith' | 'params' | null>(null);
+
+  // Community Benchmarks state
+  const [communityOpen, setCommunityOpen] = useState<boolean>(Boolean(initialCommunitySlug));
+  const [communitySearch, setCommunitySearch] = useState('');
+  const [communityCatalog, setCommunityCatalog] = useState<CommunityAntenna[] | null>(null);
+  const [communityLoading, setCommunityLoading] = useState(false);
+  const [communityErr, setCommunityErr] = useState<string | null>(null);
+  const [selectedCommunityIds, setSelectedCommunityIds] = useState<string[]>([]);
+  const [communityCache, setCommunityCache] = useState<
+    Record<string, { antenna: CommunityAntenna; points: SweepPoint[]; sampleCount: number }>
+  >({});
+
+  useEffect(() => {
+    if (!communityOpen || communityCatalog !== null) return;
+    setCommunityLoading(true);
+    setCommunityErr(null);
+    fetchCommunityCatalog({ onlyMeasured: true })
+      .then((res) => setCommunityCatalog(res.antennas))
+      .catch((e) => setCommunityErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setCommunityLoading(false));
+  }, [communityOpen, communityCatalog]);
+
+  const toggleCommunityAntenna = async (idOrSlug: string) => {
+    const existingEntry = Object.values(communityCache).find(
+      (c) => c.antenna.id === idOrSlug || c.antenna.slug === idOrSlug
+    );
+    const resolvedId = existingEntry?.antenna.id ?? idOrSlug;
+
+    if (selectedCommunityIds.includes(resolvedId)) {
+      setSelectedCommunityIds((prev) => prev.filter((x) => x !== resolvedId));
+      return;
+    }
+
+    if (existingEntry) {
+      setSelectedCommunityIds((prev) => [...prev, existingEntry.antenna.id]);
+      return;
+    }
+
+    try {
+      setCommunityErr(null);
+      const detail = await fetchCommunityAntennaDetail(idOrSlug);
+      if (!detail.medianCurve || !detail.medianCurve.bins.length) {
+        setCommunityErr('This community model has no published sweeps yet.');
+        return;
+      }
+      const pts = medianCurveToSweepPoints(detail.medianCurve);
+      setCommunityCache((prev) => ({
+        ...prev,
+        [detail.antenna.id]: {
+          antenna: detail.antenna,
+          points: pts,
+          sampleCount: detail.medianCurve!.sampleCount,
+        },
+      }));
+      setSelectedCommunityIds((prev) =>
+        prev.includes(detail.antenna.id) ? prev : [...prev, detail.antenna.id]
+      );
+    } catch (e) {
+      setCommunityErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // Auto-load community benchmark from URL (?community=<id-or-slug>)
+  const initCommLoadedRef = React.useRef(false);
+  useEffect(() => {
+    if (!initialCommunitySlug || initCommLoadedRef.current) return;
+    initCommLoadedRef.current = true;
+    setCommunityOpen(true);
+    setIncludeLive(true);
+    void toggleCommunityAntenna(initialCommunitySlug);
+  }, [initialCommunitySlug]);
+
+  const filteredCommunity = useMemo(() => {
+    const list = communityCatalog ?? [];
+    const q = communitySearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((a) =>
+      `${a.brand_name} ${a.model} ${a.polarization} ${a.connector} ${a.target_bands.join(' ')}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [communityCatalog, communitySearch]);
 
   useEffect(() => {
     if (!maximizedPanel) return;
@@ -198,8 +299,29 @@ export const CompareView: React.FC<CompareViewProps> = ({
         });
       }
     }
+    selectedCommunityIds.forEach((cid, idx) => {
+      const entry = communityCache[cid];
+      if (!entry) return;
+      items.push({
+        id: `comm:${cid}`,
+        label: `DB: ${entry.antenna.brand_name} ${entry.antenna.model} (n=${entry.sampleCount})`,
+        unitNumber: '',
+        notes: `Community Median · ${entry.antenna.polarization} ${entry.antenna.connector}`,
+        color: COMMUNITY_COLORS[idx % COMMUNITY_COLORS.length],
+        points: smoothSweepPoints(entry.points, smoothWindow),
+      });
+    });
     return items;
-  }, [includeLive, livePoints, liveLabel, savedAntennas, selectedIds, smoothWindow]);
+  }, [
+    includeLive,
+    livePoints,
+    liveLabel,
+    savedAntennas,
+    selectedIds,
+    selectedCommunityIds,
+    communityCache,
+    smoothWindow,
+  ]);
 
   const traces: ChartTrace[] = useMemo(
     () =>
@@ -348,9 +470,22 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 <div className="text-[11px] font-mono text-slate-500 truncate">{liveLabel}</div>
               </div>
             </div>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-slate-500">
-              dashed
-            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onShareLive();
+                }}
+                title="Share Live Sweep to Community DB"
+                className="p-1 text-slate-400 hover:text-sky-400 cursor-pointer"
+              >
+                <CloudUpload className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-slate-500">
+                dashed
+              </span>
+            </div>
           </label>
 
           {filteredLibrary.length === 0 ? (
@@ -405,6 +540,13 @@ export const CompareView: React.FC<CompareViewProps> = ({
                     </label>
                     <div className="flex items-center gap-0.5 shrink-0">
                       <button
+                        onClick={() => onShareAntenna(a)}
+                        title="Share to Community DB"
+                        className="p-1 text-slate-400 hover:text-purple-400 cursor-pointer"
+                      >
+                        <CloudUpload className="w-3.5 h-3.5" />
+                      </button>
+                      <button
                         onClick={() => onLoadIntoAnalyzer(a)}
                         title="Open in Analyzer"
                         className="p-1 text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -436,6 +578,99 @@ export const CompareView: React.FC<CompareViewProps> = ({
           )}
         </div>
 
+        {/* Community Benchmarks Picker */}
+        <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
+          <button
+            type="button"
+            onClick={() => setCommunityOpen((v) => !v)}
+            className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-purple-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <Database className="w-3.5 h-3.5" />
+              Community Benchmarks
+              {selectedCommunityIds.length > 0 && (
+                <span className="px-1.5 py-0 rounded bg-purple-500/20 text-purple-300 font-mono text-[10px]">
+                  {selectedCommunityIds.length}
+                </span>
+              )}
+            </span>
+            {communityOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+          </button>
+
+          {communityOpen && (
+            <div className="px-2 pb-2 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <input
+                  value={communitySearch}
+                  onChange={(e) => setCommunitySearch(e.target.value)}
+                  placeholder="Search community models..."
+                  className="flex-1 text-[11px] px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                />
+                <a
+                  href="https://webvna.app/antennas"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open full public catalog"
+                  className="p-1 text-slate-400 hover:text-purple-400"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+              {communityErr && (
+                <div className="text-[11px] text-rose-400 px-1">{communityErr}</div>
+              )}
+              <div className="max-h-36 overflow-y-auto space-y-1">
+                {communityLoading ? (
+                  <div className="text-[11px] text-slate-500 text-center py-2">Loading benchmarks…</div>
+                ) : filteredCommunity.length === 0 ? (
+                  <div className="text-[11px] text-slate-500 text-center py-2 px-2">
+                    No measured community models match yet. Share yours with the{' '}
+                    <CloudUpload className="w-3 h-3 inline text-purple-400" /> button!
+                  </div>
+                ) : (
+                  filteredCommunity.map((a) => {
+                    const active = selectedCommunityIds.includes(a.id);
+                    const idx = selectedCommunityIds.indexOf(a.id);
+                    const dotColor = idx >= 0 ? COMMUNITY_COLORS[idx % COMMUNITY_COLORS.length] : '#a855f7';
+                    return (
+                      <label
+                        key={a.id}
+                        className={`flex items-center justify-between gap-1.5 p-1.5 rounded-md border text-[11px] cursor-pointer ${
+                          active
+                            ? 'border-purple-500/60 bg-purple-500/15'
+                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => void toggleCommunityAntenna(a.id)}
+                            className="accent-purple-500 shrink-0"
+                          />
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">
+                              {a.brand_name} {a.model}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-500">
+                              n={a.sample_count} · med{' '}
+                              {a.median_min_swr ? a.median_min_swr.toFixed(2) : '—'} · {a.connector}
+                            </div>
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs bg-slate-50 dark:bg-slate-950/40">
           <button
             onClick={() => setSelectedIds(savedAntennas.map((a) => a.id))}
@@ -446,6 +681,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
           <button
             onClick={() => {
               setSelectedIds([]);
+              setSelectedCommunityIds([]);
               setIncludeLive(false);
             }}
             className="text-slate-500 hover:text-slate-300 cursor-pointer"

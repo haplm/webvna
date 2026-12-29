@@ -8,6 +8,8 @@ import {
   Cable,
   Camera,
   Clock,
+  CloudUpload,
+  Database,
   Download,
   Filter,
   GitCompareArrows,
@@ -42,6 +44,7 @@ import {
   type CustomMarkerSet,
 } from './components/RFCatalogModal';
 import { SaveAntennaModal } from './components/SaveAntennaModal';
+import { ShareToCommunityModal } from './components/ShareToCommunityModal';
 import { SweepSettingsModal } from './components/SweepSettingsModal';
 import { TuneView } from './components/TuneView';
 import {
@@ -143,9 +146,28 @@ export default function App() {
   const vnaRef = useRef<LiteVnaClient | null>(null);
   if (!vnaRef.current) vnaRef.current = new LiteVnaClient();
 
-  const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    parseViewModeFromPath(window.location.pathname)
-  );
+  const [initialCommunitySlug] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('community');
+    } catch {
+      return null;
+    }
+  });
+
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get('community')) return 'compare';
+    } catch {
+      // ignore
+    }
+    return parseViewModeFromPath(window.location.pathname);
+  });
+
+  const [shareTarget, setShareTarget] = useState<{
+    points: SweepPoint[];
+    label: string;
+    notes?: string;
+  } | null>(null);
 
   const navigateMode = useCallback((next: ViewMode) => {
     setViewMode(next);
@@ -841,6 +863,15 @@ export default function App() {
             <Save className="w-3.5 h-3.5" />
             <span>Save</span>
           </button>
+
+          <button
+            onClick={() => setShareTarget({ points, label: dataSourceLabel })}
+            disabled={!points.length}
+            className="p-1.5 rounded-lg text-xs font-semibold border border-purple-500/40 bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 disabled:opacity-40 flex items-center cursor-pointer"
+            title="Share current sweep to Community Antenna Database"
+          >
+            <CloudUpload className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* RIGHT: Bands, Charts, Tools & More Menu */}
@@ -1174,6 +1205,29 @@ export default function App() {
 
                   <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
 
+                  <button
+                    onClick={() => {
+                      setMorePopoverOpen(false);
+                      setShareTarget({ points, label: dataSourceLabel });
+                    }}
+                    disabled={!points.length}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center gap-2 cursor-pointer text-left"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5 text-purple-400" />
+                    Share Sweep to Community DB
+                  </button>
+
+                  <a
+                    href="https://webvna.app/antennas"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMorePopoverOpen(false)}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-left"
+                  >
+                    <Database className="w-3.5 h-3.5 text-purple-400" />
+                    Community Antenna DB
+                  </a>
+
                   <a
                     href="https://webvna.app/docs/overview"
                     target="_blank"
@@ -1342,9 +1396,18 @@ export default function App() {
           smoothWindow={smoothWindow}
           onSmoothChange={setSmoothWindow}
           onSaveLive={() => setSaveModalOpen(true)}
+          onShareLive={() => setShareTarget({ points, label: dataSourceLabel })}
+          onShareAntenna={(a) =>
+            setShareTarget({
+              points: a.points,
+              label: formatAntennaLabel(a),
+              notes: a.notes,
+            })
+          }
           onDeleteAntenna={(id) => void handleDeleteAntenna(id)}
           onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}
           onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
+          initialCommunitySlug={initialCommunitySlug}
         />
       )}
 
@@ -1356,6 +1419,18 @@ export default function App() {
         defaultName={dataSourceLabel}
         onSave={(a) => void handleSaveAntenna(a)}
         onClose={() => setSaveModalOpen(false)}
+      />
+
+      <ShareToCommunityModal
+        open={Boolean(shareTarget)}
+        points={shareTarget?.points ?? []}
+        sourceLabel={shareTarget?.label ?? dataSourceLabel}
+        vnaModel={device?.name ?? 'Touchstone / Saved Sweep'}
+        vnaFirmware={device ? `v${device.fwMajor}.${device.fwMinor} (HW ${device.hwRev})` : undefined}
+        activeBandNames={bands.filter((b) => b.enabled).map((b) => b.name)}
+        initialNotes={shareTarget?.notes ?? ''}
+        dark={dark}
+        onClose={() => setShareTarget(null)}
       />
 
       <RFCatalogModal

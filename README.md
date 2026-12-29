@@ -28,7 +28,8 @@ It combines a full multi-chart VNA workbench with practical, task-oriented workf
 - **Tune (Hands-Free Acoustic Antenna Check)** — Pick any target band, get actionable *shorten / lengthen* trim advice with a $\lambda/4$ millimeter estimate, and enable real-time **Web Audio pitch & Geiger pulse feedback** so you can trim or bend antennas without staring at the screen.
 - **Cable & TDR** — Hann-windowed Radix-2 IFFT Time-Domain Reflectometry down to ~1.8 cm resolution with Open (`+`) / Short (`−`) fault polarity detection, one-way coax attenuation (`dB` and `dB/m`), and a guided 2-step **Coax Test** solving unknown impedance $Z_0 = \sqrt{Z_\text{open}\cdot Z_\text{short}}$ (50 Ω vs 75 Ω) and Velocity Factor.
 - **Filter & Choke** — 1-click THRU normalization, automatic LPF / HPF / BPF / Notch topology detection (`−3 dB` cutoffs, bandwidth, Q factor, insertion loss, stopband rejection), plus common-mode **Choke / Balun Check** (`GOOD / OKAY / WEAK` ratings + series $|Z|$).
-- **Compare (Multi-Antenna Library)** — Save individual antenna units (`#1`, `#2`, `#3`…) locally in IndexedDB, overlay smoothed VSWR / Return Loss / Smith curves, inspect ranked per-channel parameters, and compare batches via per-channel SWR heatmaps.
+- **Compare (Multi-Antenna Library & Community Benchmarks)** — Save individual antenna units (`#1`, `#2`, `#3`…) locally in IndexedDB, overlay smoothed VSWR / Return Loss / Smith curves, inspect ranked per-channel parameters, compare batches via per-channel SWR heatmaps, **or overlay median curves from the open [Community Antenna Database](https://webvna.app/antennas)** to benchmark your unit against real-world sweeps!
+- **Community Antenna Database (`webvna.app/antennas`)** — Opt-in, CC0 open-data VNA benchmark repository backed by Cloudflare D1 + Turnstile: automatic RF sanity checks (rejects 50 Ω loads / open ports), A/B/C quality grading, precomputed Median + P25–P75 unit spread curves, and 1-click `.s1p` downloads.
 - **Unified 62-Set EU / US RF Catalog** — Built-in band & channel presets for **DJI O4 / O3** (5.1 & 5.8 GHz), **FPV Raceband / FatShark / Boscam / ExpressLRS**, **Amateur Radio** (HF 160m–10m, VHF, UHF, SHF with EU IARU R1 & US FCC edges), **PMR446 / CB / FRS / GMRS**, **LoRa / Meshtastic**, **Wi-Fi 2.4 / 5 / 6E GHz**, and **ADS-B / Aviation**.
 
 <table>
@@ -86,7 +87,8 @@ The repository contains two Vite + React 19 + TypeScript apps:
 .
 ├── src/          # WebVNA PWA (https://app.webvna.app)
 ├── public/       # PWA manifest, Service Worker, security _headers
-├── site/         # Landing page & illustrated manual built with Meta Astryx (https://webvna.app)
+├── site/         # Landing page, manual & public Antenna DB built with Meta Astryx (https://webvna.app)
+├── api/          # Community Antenna Database Worker (D1 + Turnstile + CF Access admin on api.webvna.app)
 └── .github/      # Issue templates
 ```
 

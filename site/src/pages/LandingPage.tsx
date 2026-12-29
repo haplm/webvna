@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookOpen,
   Cable,
+  Database,
   Filter,
   GitCompareArrows,
   Layers,
@@ -30,6 +31,7 @@ const ISSUES_URL = 'https://github.com/haplm/webvna/issues/new/choose';
 
 interface LandingPageProps {
   onOpenDocs: (sectionId?: string) => void;
+  onOpenAntennas: () => void;
 }
 
 const FEATURES = [
@@ -89,7 +91,7 @@ const FEATURES = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs, onOpenAntennas }) => {
   return (
     <main>
       {/* HERO */}
@@ -121,6 +123,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
                 label="Launch WebVNA"
                 href={APP_URL}
                 endContent={<ArrowRight size={16} />}
+              />
+              <Button
+                variant="secondary"
+                size="lg"
+                label="Community Antenna DB"
+                icon={<Database size={16} />}
+                onClick={onOpenAntennas}
               />
               <Button
                 variant="secondary"
@@ -334,6 +343,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
               </Text>
             </HStack>
             <HStack gap={2} wrap="wrap">
+              <Button variant="ghost" size="sm" label="Antenna DB" onClick={onOpenAntennas} />
               <Button variant="ghost" size="sm" label="User Manual" onClick={() => onOpenDocs('overview')} />
               <Button variant="ghost" size="sm" label="RF Concepts Guide" onClick={() => onOpenDocs('rf-basics')} />
               <Button variant="ghost" size="sm" label="FAQ & Privacy" onClick={() => onOpenDocs('faq')} />
