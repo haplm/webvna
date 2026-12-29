@@ -23,6 +23,7 @@ const VALID_CATEGORIES = new Set([
   'fpv_video',
   'fpv_control',
   'ham',
+  'cb_pmr',
   'lora_iot',
   'wifi_cell',
   'aviation_sat',

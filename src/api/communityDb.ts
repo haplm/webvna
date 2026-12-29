@@ -7,6 +7,7 @@ export type AntennaCategory =
   | 'fpv_video'
   | 'fpv_control'
   | 'ham'
+  | 'cb_pmr'
   | 'lora_iot'
   | 'wifi_cell'
   | 'aviation_sat'
@@ -24,6 +25,7 @@ export const CATEGORY_LABELS: Record<AntennaCategory, string> = {
   fpv_video: 'FPV Video (5.8G / O4)',
   fpv_control: 'FPV Control (ELRS / CRSF)',
   ham: 'Amateur Radio (HAM)',
+  cb_pmr: 'CB 27 MHz / PMR / GMRS',
   lora_iot: 'LoRa / Meshtastic / IoT',
   wifi_cell: 'Wi-Fi / Cellular',
   aviation_sat: 'Aviation / ADS-B / Sat',

@@ -95,8 +95,10 @@ const CATEGORIES: { id: string; label: string }[] = [
   { id: 'fpv_video', label: 'FPV Video' },
   { id: 'fpv_control', label: 'FPV Control' },
   { id: 'ham', label: 'HAM Radio' },
+  { id: 'cb_pmr', label: 'CB 27 MHz / PMR' },
   { id: 'lora_iot', label: 'LoRa / IoT' },
   { id: 'wifi_cell', label: 'Wi-Fi / Cell' },
+  { id: 'aviation_sat', label: 'ADS-B / Aviation' },
   { id: 'other', label: 'DIY / Other' },
 ];
 
