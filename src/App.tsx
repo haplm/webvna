@@ -82,6 +82,21 @@ import {
 type ChartId = 'smith' | FreqChartKind;
 type ViewMode = 'analyzer' | 'tune' | 'cable' | 'filter' | 'compare';
 
+const VALID_VIEW_MODES: readonly ViewMode[] = ['analyzer', 'tune', 'cable', 'filter', 'compare'];
+
+const VIEW_MODE_TITLES: Record<ViewMode, string> = {
+  analyzer: 'WebVNA — Vector Network Analyzer',
+  tune: 'WebVNA — Antenna Live Tune',
+  cable: 'WebVNA — Cable TDR & Coax Z₀',
+  filter: 'WebVNA — Filter & Choke Check',
+  compare: 'WebVNA — Multi-Antenna Compare',
+};
+
+function parseViewModeFromPath(pathname: string): ViewMode {
+  const slug = pathname.replace(/^\/+|\/+$/g, '').toLowerCase() as ViewMode;
+  return VALID_VIEW_MODES.includes(slug) ? slug : 'analyzer';
+}
+
 const DEFAULT_BANDS = (): MarkerBand[] => {
   const o4_51 = getRfSet('o4_51g');
   const o4_58 = getRfSet('o4_58g');
@@ -128,7 +143,27 @@ export default function App() {
   const vnaRef = useRef<LiteVnaClient | null>(null);
   if (!vnaRef.current) vnaRef.current = new LiteVnaClient();
 
-  const [viewMode, setViewMode] = useState<ViewMode>('analyzer');
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    parseViewModeFromPath(window.location.pathname)
+  );
+
+  const navigateMode = useCallback((next: ViewMode) => {
+    setViewMode(next);
+    const targetPath = `/${next}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => setViewMode(parseViewModeFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    document.title = VIEW_MODE_TITLES[viewMode];
+  }, [viewMode]);
   const [dark, setDark] = useState<boolean>(() => loadJson('lv_dark', true));
   const [region, setRegion] = useState<RFRegion>(() => loadJson<RFRegion>('lv_region', 'EU'));
   const [bands, setBands] = useState<MarkerBand[]>(() => loadJson('lv_bands_v1', DEFAULT_BANDS()));
@@ -566,7 +601,7 @@ export default function App() {
       points: a.points.length,
     }));
     setDataSourceLabel(formatAntennaLabel(a));
-    setViewMode('analyzer');
+    navigateMode('analyzer');
   };
 
   const renderChart = (id: ChartId) => {
@@ -665,7 +700,7 @@ export default function App() {
 
           <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
             <button
-              onClick={() => setViewMode('analyzer')}
+              onClick={() => navigateMode('analyzer')}
               className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                 viewMode === 'analyzer'
                   ? 'bg-sky-600 text-white'
@@ -675,7 +710,7 @@ export default function App() {
               Analyzer
             </button>
             <button
-              onClick={() => setViewMode('tune')}
+              onClick={() => navigateMode('tune')}
               title="Antenna Check & Live Acoustic Tune"
               className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
                 viewMode === 'tune'
@@ -687,7 +722,7 @@ export default function App() {
               <span>Tune</span>
             </button>
             <button
-              onClick={() => setViewMode('cable')}
+              onClick={() => navigateMode('cable')}
               title="Cable Check (TDR & Loss) & Coax Z0 Test"
               className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
                 viewMode === 'cable'
@@ -699,7 +734,7 @@ export default function App() {
               <span>Cable</span>
             </button>
             <button
-              onClick={() => setViewMode('filter')}
+              onClick={() => navigateMode('filter')}
               title="Filter Check & Choke / Balun Check (S21)"
               className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
                 viewMode === 'filter'
@@ -711,7 +746,7 @@ export default function App() {
               <span>Filter</span>
             </button>
             <button
-              onClick={() => setViewMode('compare')}
+              onClick={() => navigateMode('compare')}
               title="Saved Antenna Library & Side-by-Side Comparison"
               className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
                 viewMode === 'compare'

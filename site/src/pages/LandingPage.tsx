@@ -40,6 +40,7 @@ const FEATURES = [
     title: 'Multi-Chart RF Workbench',
     desc: 'Live Smith Chart, S11 VSWR, Return Loss, and S21 LogMag with drag-to-zoom resweep, non-destructive complex Gaussian smoothing, Electrical Delay (ps/mm), and 1-click PNG reports.',
     docId: 'analyzer',
+    appPath: '/analyzer',
   },
   {
     icon: Radio,
@@ -48,6 +49,7 @@ const FEATURES = [
     title: 'Acoustic Hands-Free Antenna Tuning',
     desc: 'Select any target band and get actionable shorten/lengthen trim advice plus real-time Web Audio pitch & Geiger pulse feedback so you can tune antennas without watching the screen.',
     docId: 'tune',
+    appPath: '/tune',
   },
   {
     icon: Cable,
@@ -56,6 +58,7 @@ const FEATURES = [
     title: 'IFFT TDR, Loss & Coax Z₀ Test',
     desc: 'Locate cable ends or faults down to ~1.8 cm with Open/Short polarity detection, measure one-way coax attenuation (dB & dB/m), and solve unknown Z₀ (50 Ω vs 75 Ω) and Velocity Factor.',
     docId: 'cable',
+    appPath: '/cable',
   },
   {
     icon: Filter,
@@ -64,6 +67,7 @@ const FEATURES = [
     title: 'Automatic S21 Filter & Balun Check',
     desc: '1-click THRU normalization, automatic LPF/HPF/BPF/Notch topology detection with −3 dB cutoffs and Q factor, plus common-mode choke impedance |Z| ratings across all active bands.',
     docId: 'filter',
+    appPath: '/filter',
   },
   {
     icon: GitCompareArrows,
@@ -72,6 +76,7 @@ const FEATURES = [
     title: 'Antenna Library & Side-by-Side Compare',
     desc: 'Save individual units (#1, #2, #3…) into local IndexedDB, overlay curves on VSWR/RL/Smith charts, inspect ranked channel parameters, and spot winners in per-channel SWR heatmaps.',
     docId: 'compare',
+    appPath: '/compare',
   },
   {
     icon: Layers,
@@ -80,6 +85,7 @@ const FEATURES = [
     title: 'Unified EU / US RF Band Catalog',
     desc: 'Built-in channel & band definitions for DJI O4 (5.1 & 5.8 GHz), FPV Raceband/FatShark, ExpressLRS, Amateur Radio HF–SHF, PMR446, LoRa/Meshtastic, Wi-Fi 2.4/5/6 GHz, and ADS-B.',
     docId: 'rf-catalog',
+    appPath: null as string | null,
   },
 ];
 
@@ -231,7 +237,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
                           {f.desc}
                         </Text>
                       </VStack>
-                      <div>
+                      <HStack gap={2} wrap="wrap">
                         <Button
                           variant="ghost"
                           size="sm"
@@ -239,7 +245,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenDocs }) => {
                           endContent={<ArrowRight size={14} />}
                           onClick={() => onOpenDocs(f.docId)}
                         />
-                      </div>
+                        {f.appPath && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            label="Open mode"
+                            href={`${APP_URL}${f.appPath}`}
+                          />
+                        )}
+                      </HStack>
                     </VStack>
                   </Card>
                 );

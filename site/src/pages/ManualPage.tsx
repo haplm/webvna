@@ -27,6 +27,14 @@ import { MANUAL_SECTIONS, type ManualSection } from '../data/manual';
 
 const APP_URL = 'https://app.webvna.app';
 
+const MODE_DEEP_LINKS: Record<string, { label: string; href: string }> = {
+  analyzer: { label: 'Open Analyzer', href: `${APP_URL}/analyzer` },
+  tune: { label: 'Open Live Tune', href: `${APP_URL}/tune` },
+  cable: { label: 'Open Cable & TDR', href: `${APP_URL}/cable` },
+  filter: { label: 'Open Filter & Choke', href: `${APP_URL}/filter` },
+  compare: { label: 'Open Compare', href: `${APP_URL}/compare` },
+};
+
 const SECTION_ICONS: Record<string, React.ReactNode> = {
   overview: <BookOpen size={16} />,
   connect: <Usb size={16} />,
@@ -83,8 +91,8 @@ export const ManualSideNav: React.FC<ManualSideNavProps> = ({ activeId, onSelect
           variant="primary"
           size="sm"
           width="100%"
-          label="Launch WebVNA"
-          href={APP_URL}
+          label={MODE_DEEP_LINKS[activeId]?.label ?? 'Launch WebVNA'}
+          href={MODE_DEEP_LINKS[activeId]?.href ?? APP_URL}
           endContent={<ArrowRight size={14} />}
         />
       }
@@ -154,13 +162,24 @@ export const ManualContent: React.FC<ManualContentProps> = ({
         <VStack gap={2}>
           <HStack gap={2} align="center" justify="between" wrap="wrap">
             <Badge variant="info" label={section.group} />
-            <Button
-              variant="ghost"
-              size="sm"
-              label="Back to Overview"
-              icon={<ArrowLeft size={14} />}
-              onClick={onBackHome}
-            />
+            <HStack gap={2} align="center">
+              {MODE_DEEP_LINKS[section.id] && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={MODE_DEEP_LINKS[section.id].label}
+                  href={MODE_DEEP_LINKS[section.id].href}
+                  endContent={<ArrowRight size={14} />}
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                label="Back to Overview"
+                icon={<ArrowLeft size={14} />}
+                onClick={onBackHome}
+              />
+            </HStack>
           </HStack>
           <Heading level={1}>{section.title}</Heading>
           <Text type="large" color="secondary" display="block">
