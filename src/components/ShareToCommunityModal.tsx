@@ -80,13 +80,31 @@ interface ShareToCommunityModalProps {
   vnaFirmware?: string;
   activeBandNames: string[];
   initialNotes?: string;
+  initialVariant?: {
+    connector?: string;
+    polarization?: string;
+    lengthMm?: number | null;
+  };
   dark: boolean;
   onClose: () => void;
   onSubmitted?: (result: SubmitMeasurementResult) => void;
 }
 
-const CONNECTORS: AntennaConnector[] = ['SMA', 'RP-SMA', 'uFL', 'MMCX', 'BNC', 'N-Type', 'PL-259', 'other'];
+const CONNECTORS: AntennaConnector[] = ['SMA', 'RP-SMA', 'uFL', 'MMCX', 'BNC', 'N-Type', 'PL-259', 'TNC', 'other'];
 const POLARIZATIONS: AntennaPolarization[] = ['RHCP', 'LHCP', 'linear', 'other'];
+
+function mapConnectorToCommunity(val?: string): AntennaConnector {
+  if (!val) return 'SMA';
+  if ((CONNECTORS as string[]).includes(val)) return val as AntennaConnector;
+  return 'other';
+}
+
+function mapPolToCommunity(val?: string): AntennaPolarization {
+  if (!val) return 'LHCP';
+  if (val.toLowerCase() === 'linear') return 'linear';
+  if (val === 'RHCP' || val === 'LHCP') return val;
+  return 'other';
+}
 
 export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
   open,
@@ -96,6 +114,7 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
   vnaFirmware,
   activeBandNames,
   initialNotes = '',
+  initialVariant,
   dark,
   onClose,
   onSubmitted,
@@ -118,6 +137,7 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
   const [newType, setNewType] = useState<AntennaType>('omni');
   const [newPol, setNewPol] = useState<AntennaPolarization>('LHCP');
   const [newConn, setNewConn] = useState<AntennaConnector>('SMA');
+  const [newLengthInput, setNewLengthInput] = useState('');
 
   // Setup metadata
   const [calQuality, setCalQuality] = useState<CalQuality>('sol_connector');
@@ -147,6 +167,13 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
     setResult(null);
     setSubmitError(null);
     setNotes(initialNotes);
+    if (initialVariant) {
+      if (initialVariant.connector) setNewConn(mapConnectorToCommunity(initialVariant.connector));
+      if (initialVariant.polarization) setNewPol(mapPolToCommunity(initialVariant.polarization));
+      setNewLengthInput(initialVariant.lengthMm ? String(initialVariant.lengthMm) : '');
+    } else {
+      setNewLengthInput('');
+    }
     setLoadingCatalog(true);
     setCatalogError(null);
     fetchCommunityCatalog()
@@ -261,7 +288,9 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
     return antennas.filter((a) => {
       if (catFilter !== 'all' && a.category !== catFilter) return false;
       if (!q) return true;
-      return `${a.brand_name} ${a.model} ${a.connector} ${a.polarization} ${a.target_bands.join(' ')}`
+      return `${a.brand_name} ${a.model} ${a.connector} ${a.polarization} ${
+        a.length_mm ? `${a.length_mm}mm` : ''
+      } ${a.target_bands.join(' ')}`
         .toLowerCase()
         .includes(q);
     });
@@ -309,6 +338,10 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
                 antennaType: newType,
                 polarization: newPol,
                 connector: newConn,
+                lengthMm: (() => {
+                  const n = parseFloat(newLengthInput.replace(',', '.'));
+                  return Number.isFinite(n) && n >= 1 && n <= 10000 ? Math.round(n) : null;
+                })(),
                 targetBands: activeBandNames.length ? activeBandNames : ['Custom / General'],
               }
             : undefined,
@@ -530,6 +563,7 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
                                 <span>{a.model}</span>
                                 <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
                                   {a.polarization} · {a.connector}
+                                  {a.length_mm ? ` · ${a.length_mm}mm` : ''}
                                 </span>
                               </div>
                               <span className="text-[10px] font-mono text-slate-500 shrink-0">
@@ -541,6 +575,45 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
                       )}
                     </div>
                   )}
+                  {selectedAntennaId && (() => {
+                    const sel = antennas.find((x) => x.id === selectedAntennaId);
+                    if (!sel) return null;
+                    return (
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                        <span>Different length, connector, or polarization?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewBrand(sel.brand_name);
+                            setNewModel(sel.model);
+                            setNewCategory(sel.category);
+                            setNewType(sel.antenna_type);
+                            setNewPol(
+                              initialVariant?.polarization
+                                ? mapPolToCommunity(initialVariant.polarization)
+                                : sel.polarization
+                            );
+                            setNewConn(
+                              initialVariant?.connector
+                                ? mapConnectorToCommunity(initialVariant.connector)
+                                : sel.connector
+                            );
+                            setNewLengthInput(
+                              initialVariant?.lengthMm
+                                ? String(initialVariant.lengthMm)
+                                : sel.length_mm
+                                  ? String(sel.length_mm)
+                                  : ''
+                            );
+                            setMode('new');
+                          }}
+                          className="text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                        >
+                          Propose as New Variant →
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
@@ -623,6 +696,21 @@ export const ShareToCommunityModal: React.FC<ShareToCommunityModalProps> = ({
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Length in mm (optional — distinguishes stubby / standard / long variants)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      step={1}
+                      value={newLengthInput}
+                      onChange={(e) => setNewLengthInput(e.target.value)}
+                      placeholder="e.g. 40, 85, 150, 170"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                    />
                   </div>
                   <p className="sm:col-span-2 text-[11px] text-amber-400">
                     New models enter a quick moderation queue before appearing publicly to prevent duplicate names.

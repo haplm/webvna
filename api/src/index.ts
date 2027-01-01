@@ -31,7 +31,7 @@ const VALID_CATEGORIES = new Set([
 ]);
 const VALID_TYPES = new Set(['omni', 'patch', 'dipole', 'whip', 'yagi', 'helical', 'pcb', 'other']);
 const VALID_POLARIZATIONS = new Set(['RHCP', 'LHCP', 'linear', 'other']);
-const VALID_CONNECTORS = new Set(['SMA', 'RP-SMA', 'uFL', 'MMCX', 'BNC', 'N-Type', 'PL-259', 'other']);
+const VALID_CONNECTORS = new Set(['SMA', 'RP-SMA', 'uFL', 'MMCX', 'BNC', 'N-Type', 'PL-259', 'TNC', 'other']);
 const VALID_CAL = new Set<CalQuality>(['sol_connector', 'sol_vna', 'uncalibrated']);
 const VALID_MOUNT = new Set<MountEnv>(['free_space', 'mounted', 'handheld']);
 const VALID_ADAPTER = new Set<AdapterType>(['direct', 'pigtail', 'adapter']);
@@ -335,12 +335,12 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
       env.DB.prepare('SELECT id, slug, name FROM brands ORDER BY name ASC'),
       env.DB.prepare(
         `SELECT id, slug, brand_id, brand_name, model, category, target_bands,
-                antenna_type, polarization, connector, nominal_freq_mhz,
+                antenna_type, polarization, connector, length_mm, nominal_freq_mhz,
                 sample_count, grade_a_count, median_min_swr, median_min_swr_hz,
                 median_bw15_mhz, median_bw20_mhz, updated_at
          FROM antennas
          WHERE status = 'approved'
-         ORDER BY sample_count DESC, brand_name ASC, model ASC`
+         ORDER BY sample_count DESC, brand_name ASC, model ASC, length_mm ASC`
       ),
     ]);
 
@@ -359,7 +359,9 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
     }
     if (q) {
       antennas = antennas.filter((a) =>
-        `${a.brand_name} ${a.model} ${a.target_bands} ${a.connector} ${a.polarization} ${a.antenna_type}`
+        `${a.brand_name} ${a.model} ${a.target_bands} ${a.connector} ${a.polarization} ${a.antenna_type} ${
+          a.length_mm ? `${a.length_mm}mm` : ''
+        }`
           .toLowerCase()
           .includes(q)
       );
@@ -394,7 +396,7 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
     const idOrSlug = antennaMatch[1];
     let antenna = await env.DB.prepare(
       `SELECT id, slug, brand_id, brand_name, model, category, target_bands,
-              antenna_type, polarization, connector, nominal_freq_mhz,
+              antenna_type, polarization, connector, length_mm, nominal_freq_mhz,
               status, merged_into_id, sample_count, grade_a_count,
               median_min_swr, median_min_swr_hz, median_bw15_mhz, median_bw20_mhz,
               median_curve_json, updated_at
@@ -410,7 +412,7 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
     if (antenna.status === 'merged' && antenna.merged_into_id) {
       antenna = await env.DB.prepare(
         `SELECT id, slug, brand_id, brand_name, model, category, target_bands,
-                antenna_type, polarization, connector, nominal_freq_mhz,
+                antenna_type, polarization, connector, length_mm, nominal_freq_mhz,
                 status, sample_count, grade_a_count,
                 median_min_swr, median_min_swr_hz, median_bw15_mhz, median_bw20_mhz,
                 median_curve_json, updated_at
@@ -596,6 +598,11 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
       const antennaType = cleanText(newAnt.antennaType, 24);
       const polarization = cleanText(newAnt.polarization, 16);
       const connector = cleanText(newAnt.connector, 16);
+      const rawLengthMm = newAnt.lengthMm != null && newAnt.lengthMm !== '' ? Number(newAnt.lengthMm) : null;
+      const lengthMm =
+        rawLengthMm != null && Number.isFinite(rawLengthMm) && rawLengthMm >= 1 && rawLengthMm <= 10000
+          ? Math.round(rawLengthMm)
+          : null;
       const rawBands = Array.isArray(newAnt.targetBands)
         ? newAnt.targetBands.map((b) => cleanText(b, 48)).filter(Boolean).slice(0, 8)
         : [];
@@ -625,7 +632,10 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
       }
 
       antennaId = `a_${crypto.randomUUID().slice(0, 12)}`;
-      const baseSlug = slugify(`${brandRow.name}-${model}-${polarization}-${connector}`) || antennaId;
+      const baseSlug =
+        slugify(
+          `${brandRow.name}-${model}-${polarization}-${connector}${lengthMm ? `-${lengthMm}mm` : ''}`
+        ) || antennaId;
       const slug = `${baseSlug}-${antennaId.slice(-5)}`;
       const targetBandsJson = JSON.stringify(rawBands.length ? rawBands : ['Custom / General']);
       const nominalMhz = Math.round((validated.minSwrHz / 1e6) * 10) / 10;
@@ -633,9 +643,9 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
       await env.DB.prepare(
         `INSERT INTO antennas (
           id, slug, brand_id, brand_name, model, category, target_bands,
-          antenna_type, polarization, connector, nominal_freq_mhz, status,
+          antenna_type, polarization, connector, length_mm, nominal_freq_mhz, status,
           created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
       )
         .bind(
           antennaId,
@@ -648,6 +658,7 @@ async function handlePublicApi(request: Request, env: Env, url: URL): Promise<Re
           antennaType,
           polarization,
           connector,
+          lengthMm,
           nominalMhz,
           now,
           now
@@ -750,8 +761,8 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
   if (request.method === 'GET' && path === '/admin/api/overview') {
     const [approvedAnt, pendingAnt, pendingMeas, recentMeas, countsRes] = await env.DB.batch([
       env.DB.prepare(
-        `SELECT id, brand_name, model, category, polarization, connector, sample_count
-         FROM antennas WHERE status = 'approved' ORDER BY brand_name ASC, model ASC`
+        `SELECT id, brand_name, model, category, polarization, connector, length_mm, sample_count
+         FROM antennas WHERE status = 'approved' ORDER BY brand_name ASC, model ASC, length_mm ASC`
       ),
       env.DB.prepare(
         `SELECT * FROM antennas WHERE status = 'pending' ORDER BY created_at DESC LIMIT 100`

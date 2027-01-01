@@ -18,6 +18,7 @@ import {
   Moon,
   MoreHorizontal,
   PanelLeft,
+  Pencil,
   Play,
   Radio,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   Usb,
   Wrench,
 } from 'lucide-react';
+import { AntennaLibraryModal } from './components/AntennaLibraryModal';
 import { BandStatsSidebar } from './components/BandStatsSidebar';
 import { CableView } from './components/CableView';
 import { CalibrationModal } from './components/CalibrationModal';
@@ -167,7 +169,12 @@ export default function App() {
     points: SweepPoint[];
     label: string;
     notes?: string;
+    variant?: { connector?: string; polarization?: string; lengthMm?: number | null };
   } | null>(null);
+  const [libraryModal, setLibraryModal] = useState<{ open: boolean; editId: string | null }>({
+    open: false,
+    editId: null,
+  });
 
   const navigateMode = useCallback((next: ViewMode) => {
     setViewMode(next);
@@ -611,6 +618,16 @@ export default function App() {
   const handleDeleteAntenna = async (id: string) => {
     await deleteSavedAntenna(id);
     setSavedAntennas((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const handleUpdateAntenna = async (antenna: SavedAntenna) => {
+    await putSavedAntenna(antenna);
+    setSavedAntennas((prev) => prev.map((a) => (a.id === antenna.id ? antenna : a)));
+  };
+
+  const handleRefreshAntennas = async () => {
+    const items = await listSavedAntennas();
+    setSavedAntennas(items);
   };
 
   const handleLoadAntennaIntoAnalyzer = (a: SavedAntenna) => {
@@ -1208,6 +1225,17 @@ export default function App() {
                   <button
                     onClick={() => {
                       setMorePopoverOpen(false);
+                      setLibraryModal({ open: true, editId: null });
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-amber-400" />
+                    Edit Saved Antennas ({savedAntennas.length})
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setMorePopoverOpen(false);
                       setShareTarget({ points, label: dataSourceLabel });
                     }}
                     disabled={!points.length}
@@ -1402,8 +1430,15 @@ export default function App() {
               points: a.points,
               label: formatAntennaLabel(a),
               notes: a.notes,
+              variant: {
+                connector: a.connector,
+                polarization: a.polarization,
+                lengthMm: a.lengthMm,
+              },
             })
           }
+          onEditAntenna={(id) => setLibraryModal({ open: true, editId: id })}
+          onOpenLibraryEditor={() => setLibraryModal({ open: true, editId: null })}
           onDeleteAntenna={(id) => void handleDeleteAntenna(id)}
           onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}
           onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
@@ -1429,8 +1464,32 @@ export default function App() {
         vnaFirmware={device ? `v${device.fwMajor}.${device.fwMinor} (HW ${device.hwRev})` : undefined}
         activeBandNames={bands.filter((b) => b.enabled).map((b) => b.name)}
         initialNotes={shareTarget?.notes ?? ''}
+        initialVariant={shareTarget?.variant}
         dark={dark}
         onClose={() => setShareTarget(null)}
+      />
+
+      <AntennaLibraryModal
+        open={libraryModal.open}
+        antennas={savedAntennas}
+        initialEditId={libraryModal.editId}
+        onUpdate={handleUpdateAntenna}
+        onDelete={handleDeleteAntenna}
+        onRefresh={handleRefreshAntennas}
+        onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}
+        onShareAntenna={(a) =>
+          setShareTarget({
+            points: a.points,
+            label: formatAntennaLabel(a),
+            notes: a.notes,
+            variant: {
+              connector: a.connector,
+              polarization: a.polarization,
+              lengthMm: a.lengthMm,
+            },
+          })
+        }
+        onClose={() => setLibraryModal({ open: false, editId: null })}
       />
 
       <RFCatalogModal

@@ -149,12 +149,12 @@ export function renderAdminHtml(adminEmail: string): string {
         pmEl.innerHTML = '<div class="empty">No pending new antenna models.</div>';
       } else {
         const opts = state.approvedAntennas
-          .map((a) => '<option value="' + esc(a.id) + '">' + esc(a.brand_name + ' — ' + a.model + ' (' + a.polarization + ', ' + a.connector + ')') + '</option>')
+          .map((a) => '<option value="' + esc(a.id) + '">' + esc(a.brand_name + ' — ' + a.model + ' (' + a.polarization + ', ' + a.connector + (a.length_mm ? ', ' + a.length_mm + 'mm' : '') + ')') + '</option>')
           .join('');
         pmEl.innerHTML = state.pendingAntennas.map((a) => \`
           <div class="item">
             <div>
-              <div><strong>\${esc(a.brand_name)} — \${esc(a.model)}</strong> <span class="badge b-slate">\${esc(a.category)}</span> <span class="badge b-blue">\${esc(a.polarization)} · \${esc(a.connector)}</span></div>
+              <div><strong>\${esc(a.brand_name)} — \${esc(a.model)}</strong> <span class="badge b-slate">\${esc(a.category)}</span> <span class="badge b-blue">\${esc(a.polarization)} · \${esc(a.connector)}\${a.length_mm ? ' · ' + esc(a.length_mm) + 'mm' : ''}</span></div>
               <div class="meta">Type: \${esc(a.antenna_type)} · Bands: \${esc(a.target_bands)} · Proposed: \${new Date(a.created_at).toLocaleString()}</div>
             </div>
             <div class="actions">

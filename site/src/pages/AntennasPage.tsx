@@ -34,6 +34,7 @@ interface AntennaItem {
   antenna_type: string;
   polarization: string;
   connector: string;
+  length_mm: number | null;
   nominal_freq_mhz: number | null;
   sample_count: number;
   grade_a_count: number;
@@ -319,7 +320,9 @@ export const AntennasPage: React.FC<AntennasPageProps> = ({ selectedSlug, onSele
       if (category !== 'all' && a.category !== category) return false;
       if (onlyMeasured && a.sample_count === 0) return false;
       if (!q) return true;
-      return `${a.brand_name} ${a.model} ${a.polarization} ${a.connector} ${a.target_bands.join(' ')}`
+      return `${a.brand_name} ${a.model} ${a.polarization} ${a.connector} ${
+        a.length_mm ? `${a.length_mm}mm` : ''
+      } ${a.target_bands.join(' ')}`
         .toLowerCase()
         .includes(q);
     });
@@ -415,6 +418,9 @@ export const AntennasPage: React.FC<AntennasPageProps> = ({ selectedSlug, onSele
                     <Badge variant="info" label={detail.antenna.brand_name} />
                     <Badge variant="neutral" label={detail.antenna.polarization} />
                     <Badge variant="neutral" label={detail.antenna.connector} />
+                    {detail.antenna.length_mm && (
+                      <Badge variant="neutral" label={`${detail.antenna.length_mm} mm`} />
+                    )}
                     <Badge variant="neutral" label={detail.antenna.antenna_type} />
                     {detail.antenna.sample_count > 0 && (
                       <Badge
@@ -683,6 +689,7 @@ export const AntennasPage: React.FC<AntennasPageProps> = ({ selectedSlug, onSele
                         <HStack gap={1}>
                           <Badge variant="neutral" label={a.polarization} />
                           <Badge variant="neutral" label={a.connector} />
+                          {a.length_mm && <Badge variant="neutral" label={`${a.length_mm}mm`} />}
                         </HStack>
                       </HStack>
                       <Heading level={3}>{a.model}</Heading>

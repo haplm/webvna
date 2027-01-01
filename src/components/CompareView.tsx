@@ -10,6 +10,7 @@ import {
   Layers,
   Maximize2,
   Minimize2,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -41,7 +42,7 @@ import {
   type StandaloneMarker,
   type SweepPoint,
 } from '../rf/math';
-import { formatAntennaLabel, type SavedAntenna } from '../storage/antennaDb';
+import { formatAntennaLabel, formatAntennaVariant, type SavedAntenna } from '../storage/antennaDb';
 import { FrequencyChart, type ChartTrace } from './charts/FrequencyChart';
 import { SmithChart } from './charts/SmithChart';
 
@@ -59,6 +60,8 @@ interface CompareViewProps {
   onSaveLive: () => void;
   onShareLive: () => void;
   onShareAntenna: (antenna: SavedAntenna) => void;
+  onEditAntenna: (id: string) => void;
+  onOpenLibraryEditor: () => void;
   onDeleteAntenna: (id: string) => void;
   onLoadIntoAnalyzer: (antenna: SavedAntenna) => void;
   onOpenBandsModal: () => void;
@@ -102,6 +105,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
   onSaveLive,
   onShareLive,
   onShareAntenna,
+  onEditAntenna,
+  onOpenLibraryEditor,
   onDeleteAntenna,
   onLoadIntoAnalyzer,
   onOpenBandsModal,
@@ -256,7 +261,11 @@ export const CompareView: React.FC<CompareViewProps> = ({
     const q = search.trim().toLowerCase();
     if (!q) return savedAntennas;
     return savedAntennas.filter((a) =>
-      `${a.name} #${a.unitNumber} ${a.notes}`.toLowerCase().includes(q)
+      `${a.name} #${a.unitNumber} ${a.connector || ''} ${a.polarization || ''} ${
+        a.lengthMm ? `${a.lengthMm}mm` : ''
+      } ${a.notes}`
+        .toLowerCase()
+        .includes(q)
     );
   }, [savedAntennas, search]);
 
@@ -430,12 +439,21 @@ export const CompareView: React.FC<CompareViewProps> = ({
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Antenna Library ({savedAntennas.length})
             </h2>
-            <button
-              onClick={onSaveLive}
-              className="px-2 py-1 text-xs font-semibold rounded-lg bg-sky-600 text-white hover:bg-sky-500 flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> Save Live
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={onOpenLibraryEditor}
+                title="Edit saved antennas & export/import JSON backup"
+                className="px-2 py-1 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:border-sky-500 flex items-center gap-1 cursor-pointer"
+              >
+                <Pencil className="w-3 h-3 text-sky-400" /> Edit
+              </button>
+              <button
+                onClick={onSaveLive}
+                className="px-2 py-1 text-xs font-semibold rounded-lg bg-sky-600 text-white hover:bg-sky-500 flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Save
+              </button>
+            </div>
           </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -527,6 +545,11 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             </span>
                           )}
                         </div>
+                        {formatAntennaVariant(a) && (
+                          <div className="text-[10px] font-mono text-sky-400 truncate">
+                            {formatAntennaVariant(a)}
+                          </div>
+                        )}
                         <div className="text-[11px] font-mono text-slate-500">
                           {formatFreqShort(a.startHz)}–{formatFreqShort(a.stopHz)} · min{' '}
                           <b className={swrTextColor(a.minSwr)}>{a.minSwr.toFixed(2)}</b>
@@ -539,6 +562,13 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       </div>
                     </label>
                     <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        onClick={() => onEditAntenna(a.id)}
+                        title="Edit antenna details"
+                        className="p-1 text-slate-400 hover:text-amber-400 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => onShareAntenna(a)}
                         title="Share to Community DB"

@@ -15,7 +15,7 @@ export type AntennaCategory =
 
 export type AntennaType = 'omni' | 'patch' | 'dipole' | 'whip' | 'yagi' | 'helical' | 'pcb' | 'other';
 export type AntennaPolarization = 'RHCP' | 'LHCP' | 'linear' | 'other';
-export type AntennaConnector = 'SMA' | 'RP-SMA' | 'uFL' | 'MMCX' | 'BNC' | 'N-Type' | 'PL-259' | 'other';
+export type AntennaConnector = 'SMA' | 'RP-SMA' | 'uFL' | 'MMCX' | 'BNC' | 'N-Type' | 'PL-259' | 'TNC' | 'other';
 export type CalQuality = 'sol_connector' | 'sol_vna' | 'uncalibrated';
 export type MountEnv = 'free_space' | 'mounted' | 'handheld';
 export type AdapterType = 'direct' | 'pigtail' | 'adapter';
@@ -60,6 +60,7 @@ export interface CommunityAntenna {
   antenna_type: AntennaType;
   polarization: AntennaPolarization;
   connector: AntennaConnector;
+  length_mm: number | null;
   nominal_freq_mhz: number | null;
   sample_count: number;
   grade_a_count: number;
@@ -140,6 +141,7 @@ export interface SubmitMeasurementPayload {
     antennaType: AntennaType;
     polarization: AntennaPolarization;
     connector: AntennaConnector;
+    lengthMm?: number | null;
     targetBands: string[];
   };
   vnaModel: string;

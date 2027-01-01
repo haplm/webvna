@@ -3,8 +3,15 @@ import { Save, X } from 'lucide-react';
 import { formatFreqShort, type SweepPoint } from '../rf/math';
 import {
   ANTENNA_COLORS,
+  CONNECTOR_OPTIONS,
+  LENGTH_PRESETS_MM,
+  POLARIZATION_OPTIONS,
+  formatAntennaLabel,
+  parseVariantFromText,
   suggestNextUnitNumber,
   summarizeSweep,
+  type ConnectorOption,
+  type PolarizationOption,
   type SavedAntenna,
 } from '../storage/antennaDb';
 
@@ -27,6 +34,9 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
 }) => {
   const [name, setName] = useState(defaultName || 'DJI O4 Antenna');
   const [unitNumber, setUnitNumber] = useState('1');
+  const [connector, setConnector] = useState<ConnectorOption>('SMA');
+  const [polarization, setPolarization] = useState<PolarizationOption>('LHCP');
+  const [lengthInput, setLengthInput] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState(ANTENNA_COLORS[0]);
   const [unitTouched, setUnitTouched] = useState(false);
@@ -36,28 +46,48 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
     [existing]
   );
 
+  const parsedLengthMm = useMemo(() => {
+    const n = parseFloat(lengthInput.replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+  }, [lengthInput]);
+
   useEffect(() => {
     if (!open) return;
-    const initialName = defaultName && !defaultName.startsWith('Demo') && !defaultName.startsWith('LiteVNA')
-      ? defaultName
-      : existing[0]?.name || 'DJI O4 Antenna';
+    const initialName =
+      defaultName && !defaultName.startsWith('Demo') && !defaultName.startsWith('LiteVNA')
+        ? defaultName
+        : existing[0]?.name || 'DJI O4 Antenna';
+    const parsed = parseVariantFromText(initialName, '');
+    const initConn = parsed.connector || existing[0]?.connector || '';
+    const initPol = parsed.polarization || existing[0]?.polarization || '';
+    const initLen = parsed.lengthMm ?? existing[0]?.lengthMm ?? null;
+
     setName(initialName);
-    setUnitNumber(suggestNextUnitNumber(existing, initialName));
+    setConnector(initConn);
+    setPolarization(initPol);
+    setLengthInput(initLen ? String(initLen) : '');
+    setUnitNumber(suggestNextUnitNumber(existing, initialName, initConn, initPol, initLen));
     setUnitTouched(false);
     setNotes('');
     setColor(ANTENNA_COLORS[existing.length % ANTENNA_COLORS.length]);
   }, [open, existing, defaultName]);
 
+  // Keep auto unit # synced to the unique (name + connector + polarization + length) variant
+  useEffect(() => {
+    if (!open || unitTouched) return;
+    setUnitNumber(suggestNextUnitNumber(existing, name, connector, polarization, parsedLengthMm));
+  }, [open, unitTouched, existing, name, connector, polarization, parsedLengthMm]);
+
   if (!open) return null;
 
   const summary = summarizeSweep(points);
-
-  const handleNameChange = (val: string) => {
-    setName(val);
-    if (!unitTouched) {
-      setUnitNumber(suggestNextUnitNumber(existing, val));
-    }
-  };
+  const previewLabel = formatAntennaLabel({
+    name: name.trim() || 'Antenna',
+    unitNumber: unitNumber.trim().replace(/^#/, ''),
+    connector,
+    polarization,
+    lengthMm: parsedLengthMm,
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,9 +97,13 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
       id: `ant_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       name: cleanName,
       unitNumber: unitNumber.trim().replace(/^#/, ''),
+      connector,
+      polarization,
+      lengthMm: parsedLengthMm,
       notes: notes.trim(),
       color,
       createdAt: new Date().toISOString(),
+      variantMigrated: true,
       ...summary,
       points: points.map((p) => ({
         freq: p.freq,
@@ -83,12 +117,12 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
@@ -122,8 +156,8 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
                 required
                 autoFocus
                 value={name}
-                onChange={(e) => handleNameChange(e.target.value)}
-                placeholder="e.g. TrueRC Singularity 5.8"
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. GEPRC Momoda 2"
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
               />
               <datalist id="saved-antenna-models">
@@ -134,7 +168,7 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
             </div>
 
             <div className="col-span-4">
-              <label className="block text-[11px] text-slate-500 mb-1">Unit # (Kus)</label>
+              <label className="block text-[11px] text-slate-500 mb-1">Unit # (for variant)</label>
               <div className="flex items-center">
                 <span className="px-2 py-1.5 rounded-l-lg border border-r-0 border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-500 font-mono">
                   #
@@ -152,30 +186,119 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
             </div>
           </div>
 
+          {/* Isolated Variant Parameters: Connector, Polarization, Length */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1">Connector</label>
+              <select
+                value={connector}
+                onChange={(e) => setConnector(e.target.value as ConnectorOption)}
+                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
+              >
+                <option value="">— Unspecified —</option>
+                {CONNECTOR_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1">Polarization</label>
+              <select
+                value={polarization}
+                onChange={(e) => setPolarization(e.target.value as PolarizationOption)}
+                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
+              >
+                <option value="">— Unspecified —</option>
+                {POLARIZATION_OPTIONS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1">Length (mm)</label>
+              <div className="flex items-center">
+                <input
+                  type="number"
+                  min={1}
+                  max={10000}
+                  step={1}
+                  value={lengthInput}
+                  onChange={(e) => setLengthInput(e.target.value)}
+                  placeholder="e.g. 150"
+                  className="w-full px-2 py-1.5 rounded-l-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
+                />
+                <span className="px-2 py-1.5 rounded-r-lg border border-l-0 border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-500 font-mono">
+                  mm
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[10px] text-slate-500 mr-1">Quick length:</span>
+            {LENGTH_PRESETS_MM.map((mm) => (
+              <button
+                key={mm}
+                type="button"
+                onClick={() => setLengthInput(String(mm))}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
+                  parsedLengthMm === mm
+                    ? 'border-sky-500 bg-sky-500/20 text-sky-400'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-500 hover:border-sky-500/60'
+                }`}
+              >
+                {mm}mm
+              </button>
+            ))}
+            {lengthInput && (
+              <button
+                type="button"
+                onClick={() => setLengthInput('')}
+                className="px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-rose-400 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
           <div>
-            <label className="block text-[11px] text-slate-500 mb-1">Notes (connector, polarization, setup)</label>
+            <label className="block text-[11px] text-slate-500 mb-1">Notes (optional bench notes)</label>
             <input
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. uFL LHCP, free space, 120mm"
+              placeholder="e.g. free space, brand new batch 2026"
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
             />
           </div>
 
-          <div>
-            <label className="block text-[11px] text-slate-500 mb-1.5">Trace Color</label>
-            <div className="flex items-center gap-2">
-              {ANTENNA_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
-                    color === c ? 'ring-2 ring-white scale-110' : 'opacity-70 hover:opacity-100'
-                  }`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1.5">Trace Color</label>
+              <div className="flex items-center gap-2">
+                {ANTENNA_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setColor(c)}
+                    className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                      color === c ? 'ring-2 ring-white scale-110' : 'opacity-70 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="text-right min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">Saved Label</div>
+              <div className="text-[11px] font-semibold text-sky-400 truncate max-w-[230px]">
+                {previewLabel}
+              </div>
             </div>
           </div>
         </div>
