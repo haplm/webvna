@@ -194,8 +194,10 @@ async function checkRateLimit(db: D1Database, submitterHash: string, maxPerHour 
   const key = `sub:${hourBucket}:${submitterHash.slice(0, 24)}`;
   const expiresAt = (hourBucket + 2) * 3_600_000;
 
-  // Opportunistic prune
-  await db.prepare('DELETE FROM rate_limits WHERE expires_at < ?').bind(now).run();
+  // Prune expired rate-limit rows occasionally (~5% of writes) to save D1 row writes
+  if (Math.random() < 0.05) {
+    await db.prepare('DELETE FROM rate_limits WHERE expires_at < ?').bind(now).run();
+  }
 
   const existing = await db
     .prepare('SELECT count FROM rate_limits WHERE bucket_key = ?')
@@ -889,7 +891,16 @@ export default {
       }
       return await handlePublicApi(request, env, url);
     } catch (err) {
-      console.error(JSON.stringify({ event: 'unhandled_error', path: url.pathname, error: String(err) }));
+      const msg = String(err);
+      console.error(JSON.stringify({ event: 'unhandled_error', path: url.pathname, error: msg }));
+      if (msg.includes('daily row write limit') || msg.includes('exceeded D1')) {
+        return jsonResponse(
+          request,
+          { error: 'Community DB temporarily reached its daily write quota. Please try again after 00:00 UTC.' },
+          503,
+          { 'Retry-After': '3600' }
+        );
+      }
       return jsonResponse(request, { error: 'Internal server error.' }, 500);
     }
   },
