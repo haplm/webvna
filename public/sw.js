@@ -1,4 +1,4 @@
-const CACHE_NAME = 'webvna-v18';
+const CACHE_NAME = 'webvna-v19';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -7,6 +7,7 @@ import {
   Bug,
   Cable,
   Camera,
+  ChevronDown,
   Clock,
   CloudUpload,
   Database,
@@ -210,6 +211,7 @@ export default function App() {
   const [chartsPopoverOpen, setChartsPopoverOpen] = useState(false);
   const [toolsPopoverOpen, setToolsPopoverOpen] = useState(false);
   const [morePopoverOpen, setMorePopoverOpen] = useState(false);
+  const [modePopoverOpen, setModePopoverOpen] = useState(false);
   const [maximizedChart, setMaximizedChart] = useState<ChartId | null>(null);
 
   const [sweepCfg, setSweepCfg] = useState<SweepConfig>(() =>
@@ -709,9 +711,9 @@ export default function App() {
         if (file) void loadTouchstoneFile(file);
       }}
     >
-      {/* Top Action Toolbar (Single-row pro instrument header) */}
-      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 py-1.5 flex items-center gap-2 relative z-30 overflow-x-auto lg:overflow-visible whitespace-nowrap">
-        {/* LEFT: Sidebar toggle, Brand & Mode Switcher */}
+      {/* Top Action Toolbar (Responsive single-row instrument header) */}
+      <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-2.5 py-1.5 flex items-center gap-1.5 relative z-30 whitespace-nowrap">
+        {/* LEFT: Sidebar toggle, Brand & Adaptive Mode Switcher */}
         <div className="flex items-center gap-1.5 shrink-0">
           {viewMode === 'analyzer' && (
             <button
@@ -731,13 +733,107 @@ export default function App() {
             target="_blank"
             rel="noopener noreferrer"
             title="WebVNA Overview & User Manual"
-            className="flex items-center gap-1.5 mr-1 hover:opacity-85 transition-opacity"
+            className="flex items-center gap-1.5 mr-0.5 hover:opacity-85 transition-opacity"
           >
             <Activity className="w-4 h-4 text-sky-500" />
-            <span className="text-sm font-bold tracking-tight hidden xl:inline">WebVNA</span>
+            <span className="text-sm font-bold tracking-tight hidden 2xl:inline">WebVNA</span>
           </a>
 
-          <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
+          {/* Compact Mode Dropdown on laptop / MacBook widths (< 1536px) */}
+          <div className="relative 2xl:hidden">
+            <button
+              onClick={() => {
+                setModePopoverOpen((v) => !v);
+                setChartsPopoverOpen(false);
+                setToolsPopoverOpen(false);
+                setMorePopoverOpen(false);
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-500 flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Switch operating mode"
+            >
+              {viewMode === 'analyzer' && <Activity className="w-3.5 h-3.5" />}
+              {viewMode === 'tune' && <Radio className="w-3.5 h-3.5" />}
+              {viewMode === 'cable' && <Cable className="w-3.5 h-3.5" />}
+              {viewMode === 'filter' && <Filter className="w-3.5 h-3.5" />}
+              {viewMode === 'compare' && <GitCompareArrows className="w-3.5 h-3.5" />}
+              <span>
+                {viewMode === 'analyzer'
+                  ? 'Analyzer'
+                  : viewMode === 'tune'
+                    ? 'Tune'
+                    : viewMode === 'cable'
+                      ? 'Cable'
+                      : viewMode === 'filter'
+                        ? 'Filter'
+                        : `Compare (${savedAntennas.length})`}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+            </button>
+
+            {modePopoverOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setModePopoverOpen(false)} />
+                <div className="absolute left-0 mt-2 w-64 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 space-y-0.5 text-xs z-40 whitespace-normal">
+                  {(
+                    [
+                      {
+                        id: 'analyzer' as ViewMode,
+                        label: 'Analyzer',
+                        desc: 'Smith, Return Loss, VSWR & S21 charts',
+                        icon: <Activity className="w-4 h-4 text-sky-400" />,
+                      },
+                      {
+                        id: 'tune' as ViewMode,
+                        label: 'Tune',
+                        desc: 'Antenna Check & live acoustic audio pitch',
+                        icon: <Radio className="w-4 h-4 text-emerald-400" />,
+                      },
+                      {
+                        id: 'cable' as ViewMode,
+                        label: 'Cable',
+                        desc: 'IFFT TDR fault finder, loss & coax Z₀ test',
+                        icon: <Cable className="w-4 h-4 text-cyan-400" />,
+                      },
+                      {
+                        id: 'filter' as ViewMode,
+                        label: 'Filter',
+                        desc: 'S21 filter passband & choke/balun check',
+                        icon: <Filter className="w-4 h-4 text-purple-400" />,
+                      },
+                      {
+                        id: 'compare' as ViewMode,
+                        label: `Compare (${savedAntennas.length})`,
+                        desc: 'Saved antenna library & community benchmarks',
+                        icon: <GitCompareArrows className="w-4 h-4 text-amber-400" />,
+                      },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => {
+                        navigateMode(m.id);
+                        setModePopoverOpen(false);
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg flex items-start gap-2.5 text-left cursor-pointer transition-colors ${
+                        viewMode === m.id
+                          ? 'bg-sky-500/15 text-sky-300'
+                          : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <span className="mt-0.5 shrink-0">{m.icon}</span>
+                      <div className="min-w-0">
+                        <div className="font-semibold">{m.label}</div>
+                        <div className="text-[10px] text-slate-500">{m.desc}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Full 5-mode segmented bar on wide monitors (>= 1536px) */}
+          <div className="hidden 2xl:inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
             <button
               onClick={() => navigateMode('analyzer')}
               className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
@@ -805,7 +901,7 @@ export default function App() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => void toggleConnect()}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border cursor-pointer transition-colors ${
+            className={`px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 border cursor-pointer transition-colors ${
               device
                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/25'
                 : 'bg-sky-600 text-white border-transparent hover:bg-sky-500'
@@ -817,9 +913,9 @@ export default function App() {
             }
           >
             <Usb className="w-3.5 h-3.5" />
-            <span>{device ? device.name : 'Connect'}</span>
+            <span className="hidden sm:inline">{device ? device.name : 'Connect'}</span>
             {device && device.vbatMv > 0 && (
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85">
+              <span className="hidden md:inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85">
                 <Battery className="w-3 h-3" />
                 {(device.vbatMv / 1000).toFixed(2)}V
               </span>
@@ -828,25 +924,36 @@ export default function App() {
 
           <button
             onClick={() => setSweepModalOpen(true)}
-            className="px-2 py-1.5 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 hover:border-sky-500/70 flex items-center gap-1.5 cursor-pointer"
+            className="px-2 py-1.5 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 hover:border-sky-500/70 flex items-center gap-1 cursor-pointer"
             title="Configure Sweep Start / Stop / Points / Averaging"
           >
             <Sliders className="w-3.5 h-3.5 text-sky-500" />
             <span>
-              {formatFreqShort(sweepCfg.startHz)}–{formatFreqShort(sweepCfg.stopHz)} · {sweepCfg.points}
+              {formatFreqShort(sweepCfg.startHz)}–{formatFreqShort(sweepCfg.stopHz)}
+              <span className="hidden lg:inline"> · {sweepCfg.points}</span>
             </span>
           </button>
 
           <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 overflow-hidden">
-            <button
-              onClick={() => void runSingleSweep()}
-              disabled={sweeping}
-              className="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-sky-600 hover:text-white disabled:opacity-40 flex items-center gap-1 cursor-pointer transition-colors"
-              title="Run single sweep"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              Sweep
-            </button>
+            {sweeping ? (
+              <button
+                onClick={stopSweep}
+                className="min-w-[74px] justify-center px-2.5 py-1.5 text-xs font-semibold bg-rose-600 text-white hover:bg-rose-500 flex items-center gap-1 cursor-pointer transition-colors"
+                title="Stop active sweep"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                {progress}%
+              </button>
+            ) : (
+              <button
+                onClick={() => void runSingleSweep()}
+                className="min-w-[74px] justify-center px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-sky-600 hover:text-white flex items-center gap-1 cursor-pointer transition-colors"
+                title="Run single sweep"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Sweep
+              </button>
+            )}
             <button
               onClick={toggleContinuous}
               disabled={!device}
@@ -858,36 +965,18 @@ export default function App() {
               title="Continuous live sweep"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${continuous ? 'animate-spin' : ''}`} />
-              Live
+              <span className="hidden sm:inline">Live</span>
             </button>
-            {sweeping && (
-              <button
-                onClick={stopSweep}
-                className="px-2 py-1.5 text-xs font-semibold bg-rose-600 text-white border-l border-rose-500 flex items-center gap-1 cursor-pointer"
-              >
-                <Square className="w-3 h-3 fill-current" />
-                {progress}%
-              </button>
-            )}
           </div>
 
           <button
             onClick={() => setSaveModalOpen(true)}
             disabled={!points.length}
             className="px-2 py-1.5 rounded-lg text-xs font-semibold border border-emerald-500/40 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
-            title="Save current antenna measurement (model name & unit #) for comparison"
+            title="Save current antenna measurement (model name, connector, length & unit #)"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Save</span>
-          </button>
-
-          <button
-            onClick={() => setShareTarget({ points, label: dataSourceLabel })}
-            disabled={!points.length}
-            className="p-1.5 rounded-lg text-xs font-semibold border border-purple-500/40 bg-purple-500/15 text-purple-400 hover:bg-purple-500/25 disabled:opacity-40 flex items-center cursor-pointer"
-            title="Share current sweep to Community Antenna Database"
-          >
-            <CloudUpload className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Save</span>
           </button>
         </div>
 
@@ -903,7 +992,7 @@ export default function App() {
             }
           >
             <Layers className="w-3.5 h-3.5 text-amber-400" />
-            <span className="max-w-[130px] truncate">{summarizeBandsShort(bands)}</span>
+            <span className="max-w-[115px] truncate hidden sm:inline">{summarizeBandsShort(bands)}</span>
             {markers.length > 0 && (
               <span className="text-[10px] font-mono px-1 rounded bg-rose-500/20 text-rose-400">
                 M{markers.length}
@@ -919,6 +1008,7 @@ export default function App() {
                   setChartsPopoverOpen((v) => !v);
                   setToolsPopoverOpen(false);
                   setMorePopoverOpen(false);
+                  setModePopoverOpen(false);
                 }}
                 className={`px-2 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1 cursor-pointer ${
                   chartsPopoverOpen || smoothWindow > 0
@@ -928,7 +1018,8 @@ export default function App() {
                 title="Choose visible charts & trace smoothing"
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />
-                <span>Charts ({selectedCharts.length})</span>
+                <span className="hidden xl:inline">Charts</span>
+                <span>({selectedCharts.length})</span>
                 {smoothWindow > 0 && (
                   <span className="text-[10px] font-mono opacity-85">· S</span>
                 )}
