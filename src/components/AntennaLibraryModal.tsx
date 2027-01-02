@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
+  Bot,
   Check,
   CloudUpload,
   Download,
@@ -13,7 +14,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { exportTouchstoneS1P, formatFreqShort } from '../rf/math';
+import { exportTouchstoneS1P, formatFreqShort, type MarkerBand } from '../rf/math';
+import type { AntennaSpec } from '../rf/antennaSpec';
+import { buildAiLibrarySummary } from '../rf/advisor';
+import { AntennaSpecEditor } from './AntennaSpecEditor';
 import {
   ANTENNA_COLORS,
   CONNECTOR_OPTIONS,
@@ -35,6 +39,7 @@ import {
 interface AntennaLibraryModalProps {
   open: boolean;
   antennas: SavedAntenna[];
+  bands?: MarkerBand[];
   initialEditId?: string | null;
   onUpdate: (antenna: SavedAntenna) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
@@ -57,6 +62,7 @@ function downloadTextFile(content: string, filename: string, mime = 'application
 export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
   open,
   antennas,
+  bands = [],
   initialEditId = null,
   onUpdate,
   onDelete,
@@ -78,6 +84,7 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
   const [lengthInput, setLengthInput] = useState('');
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState(ANTENNA_COLORS[0]);
+  const [spec, setSpec] = useState<AntennaSpec | undefined>(undefined);
   const [savedFlash, setSavedFlash] = useState(false);
 
   // Backup / restore state
@@ -114,6 +121,7 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
     setLengthInput(activeAntenna.lengthMm ? String(activeAntenna.lengthMm) : '');
     setNotes(activeAntenna.notes);
     setColor(activeAntenna.color);
+    setSpec(activeAntenna.spec);
     setSavedFlash(false);
   }, [activeAntenna?.id]);
 
@@ -156,7 +164,8 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
       polarization !== (activeAntenna.polarization ?? '') ||
       parsedLengthMm !== (activeAntenna.lengthMm ?? null) ||
       notes.trim() !== activeAntenna.notes ||
-      color !== activeAntenna.color);
+      color !== activeAntenna.color ||
+      JSON.stringify(spec ?? null) !== JSON.stringify(activeAntenna.spec ?? null));
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,6 +179,7 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
       lengthMm: parsedLengthMm,
       notes: notes.trim(),
       color,
+      spec,
       variantMigrated: true,
     };
     await onUpdate(updated);
@@ -194,6 +204,20 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
     const date = new Date().toISOString().slice(0, 10);
     downloadTextFile(buildLibraryBackupJson(antennas), `webvna-antennas-backup-${date}.json`);
     setStatusMsg(`Exported ${antennas.length} antenna(s) to JSON backup.`);
+  };
+
+  const handleCopyAiSummary = async () => {
+    const summary = buildAiLibrarySummary(antennas, bands);
+    const json = JSON.stringify(summary, null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatusMsg(
+        `Copied compact AI summary (${(json.length / 1024).toFixed(1)} KB, ${antennas.length} antennas) to clipboard.`
+      );
+    } catch {
+      downloadTextFile(json, `webvna-ai-summary-${new Date().toISOString().slice(0, 10)}.json`);
+      setStatusMsg('Clipboard blocked — downloaded compact AI summary JSON instead.');
+    }
   };
 
   const handleExportPreMigrationBackup = async () => {
@@ -273,6 +297,16 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
                 Pre-Migration Backup ({preMigCount})
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => void handleCopyAiSummary()}
+              disabled={!antennas.length}
+              className="px-2.5 py-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer font-medium"
+              title="Copy a compact, token-efficient JSON summary of all saved antennas (stats + specs, without raw sweep points) to paste into any AI chat"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              Copy AI Summary
+            </button>
             <button
               type="button"
               onClick={handleExportBackup}
@@ -612,6 +646,17 @@ export const AntennaLibraryModal: React.FC<AntennaLibraryModalProps> = ({
                     )}
                   </div>
                 </div>
+
+                {/* Manufacturer / Lab RF Specs & AI Research Prompt */}
+                <AntennaSpecEditor
+                  antennaName={name}
+                  polarization={polarization}
+                  connector={connector}
+                  lengthMm={parsedLengthMm}
+                  notes={notes}
+                  spec={spec}
+                  onChange={setSpec}
+                />
 
                 {/* Notes */}
                 <div>

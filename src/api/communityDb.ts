@@ -1,4 +1,5 @@
 import type { SweepPoint } from '../rf/math';
+import type { AntennaSpec } from '../rf/antennaSpec';
 
 export const COMMUNITY_API_BASE = 'https://api.webvna.app';
 export const DEFAULT_TURNSTILE_SITEKEY = '0x4AAAAAAHHSHKBXh6qKJsHU';
@@ -15,7 +16,18 @@ export type AntennaCategory =
 
 export type AntennaType = 'omni' | 'patch' | 'dipole' | 'whip' | 'yagi' | 'helical' | 'pcb' | 'other';
 export type AntennaPolarization = 'RHCP' | 'LHCP' | 'linear' | 'other';
-export type AntennaConnector = 'SMA' | 'RP-SMA' | 'uFL' | 'MMCX' | 'BNC' | 'N-Type' | 'PL-259' | 'TNC' | 'other';
+export type AntennaConnector =
+  | 'SMA'
+  | 'SMA-M'
+  | 'SMA-F'
+  | 'RP-SMA'
+  | 'uFL'
+  | 'MMCX'
+  | 'BNC'
+  | 'N-Type'
+  | 'PL-259'
+  | 'TNC'
+  | 'other';
 export type CalQuality = 'sol_connector' | 'sol_vna' | 'uncalibrated';
 export type MountEnv = 'free_space' | 'mounted' | 'handheld';
 export type AdapterType = 'direct' | 'pigtail' | 'adapter';
@@ -49,6 +61,15 @@ export interface CommunityBrand {
   name: string;
 }
 
+export interface QcSummary {
+  healthyCount: number;
+  defectCount: number;
+  totalEvaluated: number;
+  defectRatePct: number;
+  warningLevel: 'none' | 'info' | 'low' | 'watch' | 'high';
+  label: string | null;
+}
+
 export interface CommunityAntenna {
   id: string;
   slug: string;
@@ -57,6 +78,11 @@ export interface CommunityAntenna {
   model: string;
   category: AntennaCategory;
   target_bands: string[];
+  domain?: string | null;
+  application?: string | null;
+  band_profiles?: string[];
+  form_factor?: string | null;
+  spec?: AntennaSpec | null;
   antenna_type: AntennaType;
   polarization: AntennaPolarization;
   connector: AntennaConnector;
@@ -64,6 +90,8 @@ export interface CommunityAntenna {
   nominal_freq_mhz: number | null;
   sample_count: number;
   grade_a_count: number;
+  defect_count?: number;
+  qc?: QcSummary;
   median_min_swr: number | null;
   median_min_swr_hz: number | null;
   median_bw15_mhz: number | null;
@@ -143,7 +171,13 @@ export interface SubmitMeasurementPayload {
     connector: AntennaConnector;
     lengthMm?: number | null;
     targetBands: string[];
+    domain?: string;
+    application?: string;
+    bandProfiles?: string[];
+    formFactor?: string;
   };
+  spec?: AntennaSpec;
+  taxonomySuggestion?: string;
   vnaModel: string;
   vnaFirmware?: string;
   calQuality: CalQuality;
@@ -151,6 +185,10 @@ export interface SubmitMeasurementPayload {
   adapterType: AdapterType;
   contributor?: string;
   notes?: string;
+  variantPolarization?: AntennaPolarization;
+  variantConnector?: AntennaConnector;
+  variantLengthMm?: number | null;
+  userFlaggedDefect?: boolean;
   licenseAgreed: boolean;
   points: [number, number, number][];
 }
@@ -159,13 +197,39 @@ export interface SubmitMeasurementResult {
   ok: boolean;
   measurementId: string;
   antennaId: string;
-  status: 'approved' | 'pending';
+  antennaSlug?: string;
+  manageToken?: string;
+  status: 'approved' | 'pending' | 'defect' | 'rejected';
   isNewModel: boolean;
   qualityGrade: QualityGrade;
   qualityNotes: string[];
+  specCheckStatus?: 'in_spec' | 'marginal' | 'out_of_spec' | 'unknown';
+  specCheckNotes?: string[];
+  userFlaggedDefect?: boolean;
   minSwr: number;
   minSwrHz: number;
   message: string;
+}
+
+export interface MeasurementStatusResponse {
+  measurementId: string;
+  antennaId: string;
+  antennaSlug: string;
+  status: 'approved' | 'pending' | 'defect' | 'rejected';
+  antennaStatus: string;
+  notes: string | null;
+  contributor: string | null;
+}
+
+export interface UpdateMeasurementResult {
+  ok: boolean;
+  measurementId: string;
+  antennaId: string;
+  antennaSlug: string;
+  status: 'approved' | 'pending' | 'defect' | 'rejected';
+  notes: string | null;
+  contributor: string | null;
+  specQueued: boolean;
 }
 
 export async function fetchCommunityCatalog(params?: {
@@ -198,6 +262,56 @@ export async function submitCommunityMeasurement(
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `Submission failed (HTTP ${res.status})`);
   return data as SubmitMeasurementResult;
+}
+
+export async function fetchCommunityMeasurementStatus(
+  measurementId: string
+): Promise<MeasurementStatusResponse> {
+  const res = await fetch(
+    `${COMMUNITY_API_BASE}/v1/measurements/${encodeURIComponent(measurementId)}/status`
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Status check failed (HTTP ${res.status})`);
+  return data as MeasurementStatusResponse;
+}
+
+export async function updateCommunityMeasurement(
+  measurementId: string,
+  manageToken: string,
+  patch: { notes?: string; contributor?: string; spec?: AntennaSpec }
+): Promise<UpdateMeasurementResult> {
+  const res = await fetch(
+    `${COMMUNITY_API_BASE}/v1/measurements/${encodeURIComponent(measurementId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Manage-Token': manageToken,
+      },
+      body: JSON.stringify(patch),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Update failed (HTTP ${res.status})`);
+  return data as UpdateMeasurementResult;
+}
+
+export async function deleteCommunityMeasurement(
+  measurementId: string,
+  manageToken: string
+): Promise<{ ok: boolean; deleted: string }> {
+  const res = await fetch(
+    `${COMMUNITY_API_BASE}/v1/measurements/${encodeURIComponent(measurementId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        'X-Manage-Token': manageToken,
+      },
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `Delete failed (HTTP ${res.status})`);
+  return data as { ok: boolean; deleted: string };
 }
 
 export function medianCurveToSweepPoints(curve: MedianCurveSummary): SweepPoint[] {

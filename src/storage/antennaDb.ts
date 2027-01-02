@@ -1,8 +1,12 @@
 import { s11ToSwr, type SweepPoint } from '../rf/math';
+import type { AntennaSpec } from '../rf/antennaSpec';
+import type { AntennaTaxonomy } from '../rf/taxonomy';
 
 export type ConnectorOption =
   | ''
   | 'SMA'
+  | 'SMA-M'
+  | 'SMA-F'
   | 'RP-SMA'
   | 'uFL'
   | 'MMCX'
@@ -16,6 +20,8 @@ export type PolarizationOption = '' | 'RHCP' | 'LHCP' | 'Linear' | 'Other';
 
 export const CONNECTOR_OPTIONS: Exclude<ConnectorOption, ''>[] = [
   'SMA',
+  'SMA-M',
+  'SMA-F',
   'RP-SMA',
   'uFL',
   'MMCX',
@@ -35,6 +41,16 @@ export const POLARIZATION_OPTIONS: Exclude<PolarizationOption, ''>[] = [
 
 export const LENGTH_PRESETS_MM = [35, 60, 85, 110, 150, 170, 210, 390];
 
+export interface CommunityLink {
+  antennaId: string;
+  antennaSlug?: string;
+  measurementId: string;
+  /** Capability token returned once on publish; allows updating/deleting without an account. */
+  manageToken?: string;
+  status: 'approved' | 'pending' | 'defect' | 'rejected';
+  publishedAt: string;
+}
+
 export interface SavedAntenna {
   id: string;
   name: string;                      // Model / antenna name, e.g. "GEPRC Momoda 2"
@@ -51,6 +67,12 @@ export interface SavedAntenna {
   minSwrFreq: number;
   points: SweepPoint[];
   variantMigrated?: boolean;
+  /** Optional 4-axis antenna taxonomy (domain, application, band profiles, form factor). */
+  taxonomy?: AntennaTaxonomy;
+  /** Optional manufacturer / lab RF specification (gain, AR, beamwidth, bandwidth, polar pattern). */
+  spec?: AntennaSpec;
+  /** Optional link back to this measurement in the WebVNA Community Antenna Database. */
+  community?: CommunityLink;
 }
 
 export const ANTENNA_COLORS = [
@@ -149,7 +171,9 @@ export function parseVariantFromText(
     if (/\b(?:n[\s_-]*type|n[\s_-]*(?:male|female|conn))\b/i.test(text)) return 'N-Type';
     if (/\b(?:pl[\s_-]*259|so[\s_-]*239)\b/i.test(text)) return 'PL-259';
     if (/\btnc\b/i.test(text)) return 'TNC';
-    if (/\bsma(?:[\s_-]*(?:m|f|male|female))?\b/i.test(text)) return 'SMA';
+    if (/\bsma[\s_-]*(?:f|female)\b/i.test(text)) return 'SMA-F';
+    if (/\bsma[\s_-]*(?:m|male)\b/i.test(text)) return 'SMA-M';
+    if (/\bsma\b/i.test(text)) return 'SMA';
     return '';
   };
 

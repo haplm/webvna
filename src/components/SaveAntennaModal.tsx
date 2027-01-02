@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Save, X } from 'lucide-react';
 import { formatFreqShort, type SweepPoint } from '../rf/math';
+import type { AntennaSpec } from '../rf/antennaSpec';
+import { inferAntennaTaxonomy, type AntennaTaxonomy } from '../rf/taxonomy';
+import { AntennaSpecEditor } from './AntennaSpecEditor';
+import { ContextualConnectorSelect, TaxonomySelector } from './TaxonomySelector';
 import {
   ANTENNA_COLORS,
-  CONNECTOR_OPTIONS,
   LENGTH_PRESETS_MM,
   POLARIZATION_OPTIONS,
   formatAntennaLabel,
@@ -39,6 +42,13 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
   const [lengthInput, setLengthInput] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [color, setColor] = useState(ANTENNA_COLORS[0]);
+  const [taxonomy, setTaxonomy] = useState<AntennaTaxonomy>({
+    domain: 'rc',
+    application: 'fpv_video',
+    bandProfiles: ['fpv_58'],
+    formFactor: 'omni_cp',
+  });
+  const [spec, setSpec] = useState<AntennaSpec | undefined>(undefined);
   const [unitTouched, setUnitTouched] = useState(false);
 
   const uniqueModelNames = useMemo(
@@ -69,6 +79,18 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
     setUnitNumber(suggestNextUnitNumber(existing, initialName, initConn, initPol, initLen));
     setUnitTouched(false);
     setNotes('');
+    setSpec(undefined);
+    const sweepSum = summarizeSweep(points);
+    setTaxonomy(
+      inferAntennaTaxonomy({
+        name: initialName,
+        polarization: initPol,
+        connector: initConn,
+        notes: '',
+        startHz: sweepSum.startHz,
+        stopHz: sweepSum.stopHz,
+      })
+    );
     setColor(ANTENNA_COLORS[existing.length % ANTENNA_COLORS.length]);
   }, [open, existing, defaultName]);
 
@@ -102,6 +124,8 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
       lengthMm: parsedLengthMm,
       notes: notes.trim(),
       color,
+      taxonomy,
+      spec,
       createdAt: new Date().toISOString(),
       variantMigrated: true,
       ...summary,
@@ -122,7 +146,7 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden my-auto"
+        className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
@@ -186,22 +210,21 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
             </div>
           </div>
 
+          {/* 4-Axis Antenna Taxonomy */}
+          <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+            <TaxonomySelector taxonomy={taxonomy} onChange={setTaxonomy} compact />
+          </div>
+
           {/* Isolated Variant Parameters: Connector, Polarization, Length */}
           <div className="grid grid-cols-3 gap-2.5">
             <div>
               <label className="block text-[11px] text-slate-500 mb-1">Connector</label>
-              <select
+              <ContextualConnectorSelect
                 value={connector}
-                onChange={(e) => setConnector(e.target.value as ConnectorOption)}
+                onChange={setConnector}
+                application={taxonomy.application}
                 className="w-full px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
-              >
-                <option value="">— Unspecified —</option>
-                {CONNECTOR_OPTIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div>
@@ -276,6 +299,17 @@ export const SaveAntennaModal: React.FC<SaveAntennaModalProps> = ({
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
             />
           </div>
+
+          <AntennaSpecEditor
+            antennaName={name}
+            polarization={polarization}
+            connector={connector}
+            lengthMm={parsedLengthMm}
+            notes={notes}
+            spec={spec}
+            onChange={setSpec}
+            defaultCollapsed
+          />
 
           <div className="flex items-center justify-between gap-2">
             <div>

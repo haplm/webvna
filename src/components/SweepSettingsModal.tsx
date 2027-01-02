@@ -58,8 +58,9 @@ export const SweepSettingsModal: React.FC<SweepSettingsModalProps> = ({
 
   const presets = useMemo(() => {
     const quick = [
+      { name: 'FPV 5.8G + Lowband (5.35 – 5.95G)', startHz: 5_350e6, stopHz: 5_950e6 },
       { name: 'DJI O4 Full (5.1 + 5.8G)', startHz: 5_170e6, stopHz: 5_850e6 },
-      { name: 'DJI O4 Wide (4.5 – 6.0G)', startHz: 4_500e6, stopHz: 6_000e6 },
+      { name: 'FPV Wideband (4.5 – 6.0G)', startHz: 4_500e6, stopHz: 6_000e6 },
       { name: 'Full HF (1 – 30 MHz)', startHz: 1e6, stopHz: 30e6 },
       { name: 'VHF + UHF (130 – 470 MHz)', startHz: 130e6, stopHz: 470e6 },
       { name: 'Full 50 kHz – 6.3 GHz', startHz: 50e3, stopHz: 6_300e6 },

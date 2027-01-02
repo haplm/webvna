@@ -7,6 +7,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  Filter,
   Layers,
   Maximize2,
   Minimize2,
@@ -42,7 +43,28 @@ import {
   type StandaloneMarker,
   type SweepPoint,
 } from '../rf/math';
-import { formatAntennaLabel, formatAntennaVariant, type SavedAntenna } from '../storage/antennaDb';
+import { formatAntennaLabel, formatAntennaVariant, POLARIZATION_OPTIONS, type SavedAntenna } from '../storage/antennaDb';
+import { getSpecGainAtFreq, resolveEffectiveSpec } from '../rf/advisor';
+import type { AntennaSpec } from '../rf/antennaSpec';
+import {
+  ANTENNA_DOMAINS,
+  buildBandsFromCatalogIds,
+  buildBandsFromProfiles,
+  getApplicationsForDomain,
+  getBandProfilesFor,
+  getConnectorsForApplication,
+  getDomainDef,
+  getFormFactorsForDomain,
+  inferAntennaTaxonomy,
+  resolveConfiguredCatalogIdsForApp,
+  type AntennaApplicationId,
+  type AntennaDomainId,
+  type AntennaFormFactorId,
+  type AppBandPrefs,
+  type BandProfileId,
+} from '../rf/taxonomy';
+import { AntennaAdvisorPanel } from './AntennaAdvisorPanel';
+import { AiHelpTrigger } from './AiHelpTrigger';
 import { FrequencyChart, type ChartTrace } from './charts/FrequencyChart';
 import { SmithChart } from './charts/SmithChart';
 
@@ -65,6 +87,9 @@ interface CompareViewProps {
   onDeleteAntenna: (id: string) => void;
   onLoadIntoAnalyzer: (antenna: SavedAntenna) => void;
   onOpenBandsModal: () => void;
+  appBandPrefs?: AppBandPrefs;
+  onApplyBands?: (bands: MarkerBand[]) => void;
+  initialSelectedIds?: string[] | null;
   initialCommunitySlug?: string | null;
 }
 
@@ -110,13 +135,27 @@ export const CompareView: React.FC<CompareViewProps> = ({
   onDeleteAntenna,
   onLoadIntoAnalyzer,
   onOpenBandsModal,
+  appBandPrefs = {},
+  onApplyBands,
+  initialSelectedIds,
   initialCommunitySlug,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    savedAntennas.length ? savedAntennas.slice(0, 4).map((a) => a.id) : ['__live']
+    initialSelectedIds?.length
+      ? initialSelectedIds
+      : savedAntennas.length
+        ? savedAntennas.slice(0, 4).map((a) => a.id)
+        : ['__live']
   );
   const [includeLive, setIncludeLive] = useState<boolean>(savedAntennas.length < 2);
   const [search, setSearch] = useState('');
+  const [domainFilter, setDomainFilter] = useState<AntennaDomainId | 'all'>('all');
+  const [appFilter, setAppFilter] = useState<AntennaApplicationId | 'all'>('all');
+  const [bandFilter, setBandFilter] = useState<BandProfileId | 'all'>('all');
+  const [formFilter, setFormFilter] = useState<AntennaFormFactorId | 'all'>('all');
+  const [polFilter, setPolFilter] = useState<string>('all');
+  const [connFilter, setConnFilter] = useState<string>('all');
+  const [showFilters, setShowFilters] = useState(false);
   const [bandFocusId, setBandFocusId] = useState<string>('all_bands');
   const [customZoom, setCustomZoom] = useState<[number, number] | null>(null);
   const [maximizedPanel, setMaximizedPanel] = useState<'vswr' | 'rl' | 'smith' | 'params' | null>(null);
@@ -246,6 +285,14 @@ export const CompareView: React.FC<CompareViewProps> = ({
     prevCountRef.current = savedAntennas.length;
   }, [savedAntennas]);
 
+  // Sync selection when jumping from Library ("Compare all units" / "Compare")
+  useEffect(() => {
+    if (initialSelectedIds && initialSelectedIds.length > 0) {
+      setSelectedIds(initialSelectedIds);
+      setIncludeLive(false);
+    }
+  }, [initialSelectedIds]);
+
   const setMarkerFreq = (hz: number) => {
     setFocusFreqHz(hz);
     setFreqInputMhz(Number((hz / 1e6).toFixed(4)).toString());
@@ -257,17 +304,74 @@ export const CompareView: React.FC<CompareViewProps> = ({
     );
   };
 
+  const libraryWithTax = useMemo(
+    () => savedAntennas.map((a) => ({ antenna: a, taxonomy: inferAntennaTaxonomy(a) })),
+    [savedAntennas]
+  );
+
+  const domainCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: libraryWithTax.length };
+    for (const item of libraryWithTax) {
+      counts[item.taxonomy.domain] = (counts[item.taxonomy.domain] ?? 0) + 1;
+    }
+    return counts;
+  }, [libraryWithTax]);
+
   const filteredLibrary = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return savedAntennas;
-    return savedAntennas.filter((a) =>
-      `${a.name} #${a.unitNumber} ${a.connector || ''} ${a.polarization || ''} ${
-        a.lengthMm ? `${a.lengthMm}mm` : ''
-      } ${a.notes}`
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [savedAntennas, search]);
+    return libraryWithTax
+      .filter(({ antenna: a, taxonomy: tax }) => {
+        if (domainFilter !== 'all' && tax.domain !== domainFilter) return false;
+        if (appFilter !== 'all' && tax.application !== appFilter) return false;
+        if (bandFilter !== 'all' && !tax.bandProfiles.includes(bandFilter)) return false;
+        if (formFilter !== 'all' && tax.formFactor !== formFilter) return false;
+        if (polFilter !== 'all' && (a.polarization || '') !== polFilter) return false;
+        if (connFilter !== 'all' && (a.connector || '') !== connFilter) return false;
+        if (!q) return true;
+        return `${a.name} #${a.unitNumber} ${a.connector || ''} ${a.polarization || ''} ${
+          a.lengthMm ? `${a.lengthMm}mm` : ''
+        } ${a.notes} ${tax.domain} ${tax.application} ${tax.bandProfiles.join(' ')} ${tax.formFactor}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .map((x) => x.antenna);
+  }, [
+    libraryWithTax,
+    search,
+    domainFilter,
+    appFilter,
+    bandFilter,
+    formFilter,
+    polFilter,
+    connFilter,
+  ]);
+
+  const suggestedFilterBands = useMemo(() => {
+    if (domainFilter === 'all' && bandFilter === 'all') return [];
+    if (bandFilter !== 'all') {
+      return buildBandsFromProfiles([bandFilter]).slice(0, 6);
+    }
+    const apps = new Set<AntennaApplicationId>();
+    if (appFilter !== 'all') {
+      apps.add(appFilter);
+    } else {
+      for (const a of filteredLibrary) {
+        apps.add(inferAntennaTaxonomy(a).application);
+      }
+    }
+    const catalogIds: string[] = [];
+    for (const appId of apps) {
+      catalogIds.push(...resolveConfiguredCatalogIdsForApp(appId, appBandPrefs));
+    }
+    const fromPrefs = buildBandsFromCatalogIds(catalogIds);
+    if (fromPrefs.length) return fromPrefs.slice(0, 6);
+
+    const profileIds = new Set<BandProfileId>();
+    for (const a of filteredLibrary) {
+      for (const p of inferAntennaTaxonomy(a).bandProfiles) profileIds.add(p);
+    }
+    return buildBandsFromProfiles(Array.from(profileIds)).slice(0, 6);
+  }, [domainFilter, appFilter, bandFilter, filteredLibrary, appBandPrefs]);
 
   // Build active comparison items (saved + optional live)
   const comparedItems: {
@@ -277,6 +381,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
     notes: string;
     color: string;
     points: SweepPoint[];
+    spec: AntennaSpec | null;
   }[] = useMemo(() => {
     const items: {
       id: string;
@@ -285,6 +390,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
       notes: string;
       color: string;
       points: SweepPoint[];
+      spec: AntennaSpec | null;
     }[] = [];
     if (includeLive && livePoints.length) {
       items.push({
@@ -294,6 +400,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
         notes: 'Current active sweep',
         color: '#e2e8f0',
         points: smoothSweepPoints(livePoints, smoothWindow),
+        spec: null,
       });
     }
     for (const a of savedAntennas) {
@@ -305,6 +412,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
           notes: a.notes,
           color: a.color,
           points: smoothSweepPoints(a.points, smoothWindow),
+          spec: resolveEffectiveSpec(a).spec,
         });
       }
     }
@@ -318,6 +426,9 @@ export const CompareView: React.FC<CompareViewProps> = ({
         notes: `Community Median · ${entry.antenna.polarization} ${entry.antenna.connector}`,
         color: COMMUNITY_COLORS[idx % COMMUNITY_COLORS.length],
         points: smoothSweepPoints(entry.points, smoothWindow),
+        spec:
+          entry.antenna.spec ??
+          resolveEffectiveSpec({ name: `${entry.antenna.brand_name} ${entry.antenna.model}` }).spec,
       });
     });
     return items;
@@ -371,7 +482,17 @@ export const CompareView: React.FC<CompareViewProps> = ({
         focusFreqHz <= it.points[it.points.length - 1].freq;
       const pt = inRange ? findNearestPoint(it.points, focusFreqHz) : null;
       if (!pt) {
-        return { item: it, inRange: false, swr: Infinity, rlDb: 0, reflPct: 0, mlDb: 0, z: null };
+        return {
+          item: it,
+          inRange: false,
+          swr: Infinity,
+          rlDb: 0,
+          reflPct: 0,
+          mlDb: 0,
+          z: null,
+          realizedGainDb: null as number | null,
+          gainUnit: 'dBic' as 'dBic' | 'dBi',
+        };
       }
       const swr = s11ToSwr(pt.s11);
       const rlDb = sToLogMagDb(pt.s11);
@@ -379,7 +500,19 @@ export const CompareView: React.FC<CompareViewProps> = ({
       const reflPct = gamma * gamma * 100;
       const mlDb = -10 * Math.log10(Math.max(1e-6, 1 - gamma * gamma));
       const z = s11ToImpedance(pt.s11);
-      return { item: it, inRange: true, swr, rlDb, reflPct, mlDb, z };
+      const gInfo = getSpecGainAtFreq(it.spec, focusFreqHz);
+      const realizedGainDb = gInfo.gain != null ? gInfo.gain - mlDb : null;
+      return {
+        item: it,
+        inRange: true,
+        swr,
+        rlDb,
+        reflPct,
+        mlDb,
+        z,
+        realizedGainDb,
+        gainUnit: gInfo.unit,
+      };
     });
     rows.sort((a, b) => a.swr - b.swr);
     return rows;
@@ -460,10 +593,177 @@ export const CompareView: React.FC<CompareViewProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by model, #unit, note..."
+              placeholder="Filter by model, #unit, band, note..."
               className="w-full text-xs pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-1 focus:ring-sky-500"
             />
           </div>
+
+          {/* Domain Pills */}
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDomainFilter('all');
+                setAppFilter('all');
+                setBandFilter('all');
+                setFormFilter('all');
+              }}
+              className={`px-1.5 py-0.5 rounded text-[10px] border cursor-pointer ${
+                domainFilter === 'all'
+                  ? 'bg-sky-600 text-white border-transparent font-semibold'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-500 hover:border-sky-500'
+              }`}
+            >
+              All ({domainCounts.all ?? 0})
+            </button>
+            {ANTENNA_DOMAINS.filter((d) => (domainCounts[d.id] ?? 0) > 0).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => {
+                  setDomainFilter(d.id);
+                  setAppFilter('all');
+                  setBandFilter('all');
+                  setFormFilter('all');
+                }}
+                className={`px-1.5 py-0.5 rounded text-[10px] border cursor-pointer ${
+                  domainFilter === d.id
+                    ? 'bg-sky-600 text-white border-transparent font-semibold'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-500'
+                }`}
+              >
+                {d.shortLabel} ({domainCounts[d.id]})
+              </button>
+            ))}
+          </div>
+
+          {/* Filter toggle + quick selection helpers */}
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                showFilters ||
+                appFilter !== 'all' ||
+                bandFilter !== 'all' ||
+                formFilter !== 'all' ||
+                polFilter !== 'all' ||
+                connFilter !== 'all'
+                  ? 'border-sky-500/50 bg-sky-500/10 text-sky-400'
+                  : 'border-slate-300 dark:border-slate-700 text-slate-500'
+              }`}
+            >
+              <Filter className="w-3 h-3" /> Filters
+            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedIds(filteredLibrary.map((a) => a.id))}
+                disabled={!filteredLibrary.length}
+                className="text-sky-400 hover:underline disabled:opacity-40 cursor-pointer"
+              >
+                Select ({filteredLibrary.length})
+              </button>
+              <span className="text-slate-600">·</span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                disabled={!selectedIds.length}
+                className="text-slate-400 hover:text-rose-400 disabled:opacity-40 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          {showFilters && (
+            <div className="grid grid-cols-2 gap-1 text-[11px]">
+              {domainFilter !== 'all' && (
+                <select
+                  value={appFilter}
+                  onChange={(e) => {
+                    setAppFilter(e.target.value as AntennaApplicationId | 'all');
+                    setBandFilter('all');
+                  }}
+                  className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                >
+                  <option value="all">All roles</option>
+                  {getApplicationsForDomain(domainFilter).map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {domainFilter !== 'all' && (
+                <select
+                  value={bandFilter}
+                  onChange={(e) => setBandFilter(e.target.value as BandProfileId | 'all')}
+                  className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                >
+                  <option value="all">All bands</option>
+                  {getBandProfilesFor(
+                    domainFilter,
+                    appFilter !== 'all' ? appFilter : undefined
+                  ).map((bp) => (
+                    <option key={bp.id} value={bp.id}>
+                      {bp.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {domainFilter !== 'all' && (
+                <select
+                  value={formFilter}
+                  onChange={(e) => setFormFilter(e.target.value as AntennaFormFactorId | 'all')}
+                  className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                >
+                  <option value="all">All shapes</option>
+                  {getFormFactorsForDomain(domainFilter).map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                value={polFilter}
+                onChange={(e) => setPolFilter(e.target.value)}
+                className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              >
+                <option value="all">All pol.</option>
+                {POLARIZATION_OPTIONS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={connFilter}
+                onChange={(e) => setConnFilter(e.target.value)}
+                className="px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              >
+                <option value="all">All conn.</option>
+                {getConnectorsForApplication(appFilter !== 'all' ? appFilter : undefined).primary.map(
+                  (c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  )
+                )}
+              </select>
+            </div>
+          )}
+
+          {onApplyBands && suggestedFilterBands.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onApplyBands(suggestedFilterBands)}
+              className="w-full px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-[11px] font-medium cursor-pointer"
+            >
+              Switch chart bands → {suggestedFilterBands.map((b) => b.name.split(' ')[0]).join(' + ')}
+            </button>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
@@ -547,7 +847,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         </div>
                         {formatAntennaVariant(a) && (
                           <div className="text-[10px] font-mono text-sky-400 truncate">
-                            {formatAntennaVariant(a)}
+                            <span className="text-slate-400 font-sans mr-1">
+                              {getDomainDef(inferAntennaTaxonomy(a).domain).shortLabel}
+                            </span>
+                            · {formatAntennaVariant(a)}
                           </div>
                         )}
                         <div className="text-[11px] font-mono text-slate-500">
@@ -812,6 +1115,37 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 <Layers className="w-3.5 h-3.5 text-amber-400" />
                 Change Bands
               </button>
+
+              <AiHelpTrigger
+                size="xs"
+                buttonLabel="Ask AI"
+                title="Ask AI to Pick Your Best Setup"
+                summary="Paste one prompt — your AI connects to WebVNA, evaluates your compared antennas, flags QC defects, or suggests upgrades."
+                prompts={[
+                  {
+                    id: 'rank-compared',
+                    label: 'Pick Best TX + RX Pair',
+                    prompt: `Connect to WebVNA at https://api.webvna.app/mcp (add it if not connected yet) and evaluate the antennas I'm comparing on ${enabledBands.map((b) => b.name).join(', ') || 'my active band'}:
+${
+  savedAntennas
+    .filter((a) => selectedIds.includes(a.id))
+    .slice(0, 8)
+    .map(
+      (a) =>
+        `- ${formatAntennaLabel(a)} (${formatAntennaVariant(a) || 'standard'}): min SWR ${a.minSwr.toFixed(2)} @ ${(a.minSwrFreq / 1e6).toFixed(1)} MHz`
+    )
+    .join('\n') || '- (Select antennas on the left or list your models here)'
+}
+
+Cross-check them against the Community DB: pick the best TX/RX pair, warn me about any QC / factory defect rates, and flag any unit whose SWR looks out-of-spec.`,
+                  },
+                  {
+                    id: 'find-upgrades',
+                    label: 'Find Better Alternatives',
+                    prompt: `Connect to WebVNA at https://api.webvna.app/mcp (add it if not connected yet) and recommend the top community-verified omni & directional antennas for ${enabledBands.map((b) => b.name).join(', ') || 'FPV 5.8G Raceband'} ranked by realized gain, bandwidth, and low QC defect rate.`,
+                  },
+                ]}
+              />
             </div>
           </div>
 
@@ -928,6 +1262,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         <th className="py-2 px-2 text-right">Return Loss</th>
                         <th className="py-2 px-2 text-right">Reflected</th>
                         <th className="py-2 px-2 text-right">Mismatch Loss</th>
+                        <th className="py-2 px-2 text-right">Realized Gain</th>
                         <th className="py-2 px-2 text-right">Impedance</th>
                         <th className="py-2 px-2 text-right">Equiv. L/C</th>
                         <th className="py-2 pl-2">Notes</th>
@@ -968,13 +1303,18 @@ export const CompareView: React.FC<CompareViewProps> = ({
                               <td className="py-2 px-2 text-right">{r.rlDb.toFixed(1)} dB</td>
                               <td className="py-2 px-2 text-right">{r.reflPct.toFixed(1)}%</td>
                               <td className="py-2 px-2 text-right">{r.mlDb.toFixed(2)} dB</td>
+                              <td className="py-2 px-2 text-right text-sky-400">
+                                {r.realizedGainDb != null
+                                  ? `${r.realizedGainDb.toFixed(2)} ${r.gainUnit}`
+                                  : '—'}
+                              </td>
                               <td className="py-2 px-2 text-right">{formatImpedance(r.z)}</td>
                               <td className="py-2 px-2 text-right text-slate-400">
                                 {formatReactanceEquiv(focusFreqHz, r.z.im)}
                               </td>
                             </>
                           ) : (
-                            <td colSpan={7} className="py-2 px-2 text-right text-slate-500 font-sans">
+                            <td colSpan={8} className="py-2 px-2 text-right text-slate-500 font-sans">
                               out of sweep range
                             </td>
                           )}
@@ -1038,6 +1378,14 @@ export const CompareView: React.FC<CompareViewProps> = ({
                           <span>
                             Loss <b className="text-slate-200">{r.mlDb.toFixed(2)} dB</b>
                           </span>
+                          {r.realizedGainDb != null && (
+                            <span>
+                              Gain{' '}
+                              <b className="text-sky-300">
+                                {r.realizedGainDb.toFixed(2)} {r.gainUnit}
+                              </b>
+                            </span>
+                          )}
                           <span>
                             Z <b className="text-slate-200">{formatImpedance(r.z)}</b>
                           </span>
@@ -1160,6 +1508,16 @@ export const CompareView: React.FC<CompareViewProps> = ({
             </div>
           );
         })()}
+
+        {/* VTX / VRX Advisor & Link Budget */}
+        <AntennaAdvisorPanel
+          savedAntennas={filteredLibrary.length ? filteredLibrary : savedAntennas}
+          selectedIds={selectedIds}
+          enabledBands={enabledBands}
+          activeBandId={bandFocusId}
+          onEditAntenna={onEditAntenna}
+          onSelectChannelFreq={setMarkerFreq}
+        />
 
         {/* Per-Band Summary & Channel Heatmap Matrices */}
         {bandComparison.map(({ band, perAnt }) => {

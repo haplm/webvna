@@ -19,7 +19,6 @@ import {
   Moon,
   MoreHorizontal,
   PanelLeft,
-  Pencil,
   Play,
   Radio,
   RefreshCw,
@@ -33,6 +32,14 @@ import {
   Wrench,
 } from 'lucide-react';
 import { AntennaLibraryModal } from './components/AntennaLibraryModal';
+import { LibraryView } from './components/LibraryView';
+import { useWebVnaAgentBridge } from './agent/webvnaBridge';
+import type { AntennaSpec } from './rf/antennaSpec';
+import {
+  APP_BAND_PREFS_STORAGE_KEY,
+  type AntennaTaxonomy,
+  type AppBandPrefs,
+} from './rf/taxonomy';
 import { BandStatsSidebar } from './components/BandStatsSidebar';
 import { CableView } from './components/CableView';
 import { CalibrationModal } from './components/CalibrationModal';
@@ -48,6 +55,7 @@ import {
 } from './components/RFCatalogModal';
 import { SaveAntennaModal } from './components/SaveAntennaModal';
 import { ShareToCommunityModal } from './components/ShareToCommunityModal';
+import { AiHelpTrigger } from './components/AiHelpTrigger';
 import { SweepSettingsModal } from './components/SweepSettingsModal';
 import { TuneView } from './components/TuneView';
 import {
@@ -65,6 +73,7 @@ import {
   exportTouchstoneS1P,
   formatFreqShort,
   parseTouchstone,
+  s11ToSwr,
   smoothSweepPoints,
   type MarkerBand,
   type SolCalibration,
@@ -76,6 +85,7 @@ import {
   formatAntennaLabel,
   listSavedAntennas,
   putSavedAntenna,
+  type CommunityLink,
   type SavedAntenna,
 } from './storage/antennaDb';
 import {
@@ -86,15 +96,23 @@ import {
 } from './vna/protocol';
 
 type ChartId = 'smith' | FreqChartKind;
-type ViewMode = 'analyzer' | 'tune' | 'cable' | 'filter' | 'compare';
+type ViewMode = 'analyzer' | 'tune' | 'cable' | 'filter' | 'library' | 'compare';
 
-const VALID_VIEW_MODES: readonly ViewMode[] = ['analyzer', 'tune', 'cable', 'filter', 'compare'];
+const VALID_VIEW_MODES: readonly ViewMode[] = [
+  'analyzer',
+  'tune',
+  'cable',
+  'filter',
+  'library',
+  'compare',
+];
 
 const VIEW_MODE_TITLES: Record<ViewMode, string> = {
   analyzer: 'WebVNA — Vector Network Analyzer',
   tune: 'WebVNA — Antenna Live Tune',
   cable: 'WebVNA — Cable TDR & Coax Z₀',
   filter: 'WebVNA — Filter & Choke Check',
+  library: 'WebVNA — Antenna Library & Specs',
   compare: 'WebVNA — Multi-Antenna Compare',
 };
 
@@ -167,15 +185,21 @@ export default function App() {
   });
 
   const [shareTarget, setShareTarget] = useState<{
+    savedAntennaId?: string;
     points: SweepPoint[];
     label: string;
     notes?: string;
     variant?: { connector?: string; polarization?: string; lengthMm?: number | null };
+    spec?: AntennaSpec;
+    taxonomy?: AntennaTaxonomy;
+    community?: CommunityLink;
   } | null>(null);
   const [libraryModal, setLibraryModal] = useState<{ open: boolean; editId: string | null }>({
     open: false,
     editId: null,
   });
+  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(null);
+  const [compareSeedIds, setCompareSeedIds] = useState<string[] | null>(null);
 
   const navigateMode = useCallback((next: ViewMode) => {
     setViewMode(next);
@@ -197,6 +221,9 @@ export default function App() {
   const [dark, setDark] = useState<boolean>(() => loadJson('lv_dark', true));
   const [region, setRegion] = useState<RFRegion>(() => loadJson<RFRegion>('lv_region', 'EU'));
   const [bands, setBands] = useState<MarkerBand[]>(() => loadJson('lv_bands_v1', DEFAULT_BANDS()));
+  const [appBandPrefs, setAppBandPrefs] = useState<AppBandPrefs>(() =>
+    loadJson<AppBandPrefs>(APP_BAND_PREFS_STORAGE_KEY, {})
+  );
   const [markers, setMarkers] = useState<StandaloneMarker[]>(() => loadJson('lv_markers_v1', []));
   const [customBandSets, setCustomBandSets] = useState<CustomBandSet[]>(() =>
     loadJson('lv_custom_bands_v1', [])
@@ -282,6 +309,10 @@ export default function App() {
 
   useEffect(() => localStorage.setItem('lv_region', JSON.stringify(region)), [region]);
   useEffect(() => localStorage.setItem('lv_bands_v1', JSON.stringify(bands)), [bands]);
+  useEffect(
+    () => localStorage.setItem(APP_BAND_PREFS_STORAGE_KEY, JSON.stringify(appBandPrefs)),
+    [appBandPrefs]
+  );
   useEffect(() => localStorage.setItem('lv_markers_v1', JSON.stringify(markers)), [markers]);
   useEffect(
     () => localStorage.setItem('lv_custom_bands_v1', JSON.stringify(customBandSets)),
@@ -440,6 +471,24 @@ export default function App() {
     try {
       const info = await client.connect();
       setDevice(info);
+      // Automatically fit sweep span if saved span exceeds newly connected VNA's frequency limits
+      setSweepCfg((prev) => {
+        if (prev.stopHz <= info.maxFreqHz && prev.startHz >= info.minFreqHz) return prev;
+        if (prev.startHz >= info.maxFreqHz) {
+          const defaultStart = Math.max(info.minFreqHz, 100_000_000);
+          const defaultStop = Math.min(info.maxFreqHz, 500_000_000);
+          return {
+            ...prev,
+            startHz: defaultStart < defaultStop ? defaultStart : info.minFreqHz,
+            stopHz: defaultStop,
+          };
+        }
+        return {
+          ...prev,
+          startHz: Math.max(info.minFreqHz, prev.startHz),
+          stopHz: Math.min(info.maxFreqHz, prev.stopHz),
+        };
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotFoundError') return;
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -475,6 +524,27 @@ export default function App() {
       ]);
     } else {
       setMarkers(markers.map((m, i) => (i === 0 ? { ...m, freqHz } : m)));
+    }
+  };
+
+  const fitSweepToBandList = (targetBands: MarkerBand[], syncToolbar = true) => {
+    const valid = targetBands.filter((b) => b.stopHz > b.startHz);
+    if (!valid.length) return;
+    if (syncToolbar) {
+      setBands(valid.map((b) => ({ ...b, enabled: true })));
+    }
+    const lo = Math.min(...valid.map((b) => b.startHz));
+    const hi = Math.max(...valid.map((b) => b.stopHz));
+    const pad = Math.round((hi - lo) * 0.12);
+    const maxF = device?.maxFreqHz ?? 6_300_000_000;
+    const nextCfg: SweepConfig = {
+      ...sweepCfg,
+      startHz: Math.max(50_000, lo - pad),
+      stopHz: Math.min(maxF, hi + pad),
+    };
+    setSweepCfg(nextCfg);
+    if (device) {
+      void runSingleSweep(nextCfg);
     }
   };
 
@@ -701,6 +771,15 @@ export default function App() {
 
   const delayMm = (delayPs * 0.299792 * 0.7).toFixed(1); // VF=0.70 PTFE/coax approx
 
+  useWebVnaAgentBridge({
+    savedAntennas,
+    bands,
+    livePoints: points,
+    liveLabel: dataSourceLabel,
+    onUpdateAntenna: handleUpdateAntenna,
+    onSwitchView: setViewMode,
+  });
+
   return (
     <div
       className="h-screen w-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden"
@@ -755,6 +834,7 @@ export default function App() {
               {viewMode === 'tune' && <Radio className="w-3.5 h-3.5" />}
               {viewMode === 'cable' && <Cable className="w-3.5 h-3.5" />}
               {viewMode === 'filter' && <Filter className="w-3.5 h-3.5" />}
+              {viewMode === 'library' && <Database className="w-3.5 h-3.5" />}
               {viewMode === 'compare' && <GitCompareArrows className="w-3.5 h-3.5" />}
               <span>
                 {viewMode === 'analyzer'
@@ -765,7 +845,9 @@ export default function App() {
                       ? 'Cable'
                       : viewMode === 'filter'
                         ? 'Filter'
-                        : `Compare (${savedAntennas.length})`}
+                        : viewMode === 'library'
+                          ? `Library (${savedAntennas.length})`
+                          : `Compare (${savedAntennas.length})`}
               </span>
               <ChevronDown className="w-3.5 h-3.5 opacity-80" />
             </button>
@@ -781,6 +863,18 @@ export default function App() {
                         label: 'Analyzer',
                         desc: 'Smith, Return Loss, VSWR & S21 charts',
                         icon: <Activity className="w-4 h-4 text-sky-400" />,
+                      },
+                      {
+                        id: 'library' as ViewMode,
+                        label: `Library (${savedAntennas.length})`,
+                        desc: 'Antenna pages, specs, radiation patterns & filters',
+                        icon: <Database className="w-4 h-4 text-sky-400" />,
+                      },
+                      {
+                        id: 'compare' as ViewMode,
+                        label: `Compare`,
+                        desc: 'Multi-antenna overlay, VTX/VRX advisor & link budget',
+                        icon: <GitCompareArrows className="w-4 h-4 text-amber-400" />,
                       },
                       {
                         id: 'tune' as ViewMode,
@@ -799,12 +893,6 @@ export default function App() {
                         label: 'Filter',
                         desc: 'S21 filter passband & choke/balun check',
                         icon: <Filter className="w-4 h-4 text-purple-400" />,
-                      },
-                      {
-                        id: 'compare' as ViewMode,
-                        label: `Compare (${savedAntennas.length})`,
-                        desc: 'Saved antenna library & community benchmarks',
-                        icon: <GitCompareArrows className="w-4 h-4 text-amber-400" />,
                       },
                     ] as const
                   ).map((m) => (
@@ -832,7 +920,7 @@ export default function App() {
             )}
           </div>
 
-          {/* Full 5-mode segmented bar on wide monitors (>= 1536px) */}
+          {/* Full 6-mode segmented bar on wide monitors (>= 1536px) */}
           <div className="hidden 2xl:inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 p-0.5 text-xs">
             <button
               onClick={() => navigateMode('analyzer')}
@@ -843,6 +931,30 @@ export default function App() {
               }`}
             >
               Analyzer
+            </button>
+            <button
+              onClick={() => navigateMode('library')}
+              title="Antenna Library — Detail Pages, Filters, Specs & Radiation Patterns"
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                viewMode === 'library'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>Library ({savedAntennas.length})</span>
+            </button>
+            <button
+              onClick={() => navigateMode('compare')}
+              title="Side-by-Side Comparison, VTX/VRX Advisor & Link Budget"
+              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
+                viewMode === 'compare'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <GitCompareArrows className="w-3.5 h-3.5" />
+              <span>Compare</span>
             </button>
             <button
               onClick={() => navigateMode('tune')}
@@ -880,18 +992,6 @@ export default function App() {
               <Filter className="w-3.5 h-3.5" />
               <span>Filter</span>
             </button>
-            <button
-              onClick={() => navigateMode('compare')}
-              title="Saved Antenna Library & Side-by-Side Comparison"
-              className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors flex items-center gap-1 ${
-                viewMode === 'compare'
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <GitCompareArrows className="w-3.5 h-3.5" />
-              <span>Compare ({savedAntennas.length})</span>
-            </button>
           </div>
         </div>
 
@@ -908,12 +1008,20 @@ export default function App() {
             }`}
             title={
               isWebSerialSupported()
-                ? 'Connect LiteVNA-64 / NanoVNA-V2 over Web Serial'
+                ? 'Connect LiteVNA-64/62, NanoVNA-H/H4, NanoVNA-F/F V2/F V3, or NanoVNA-V2 over Web Serial'
                 : 'Web Serial requires Chrome, Edge, Brave, or Arc'
             }
           >
             <Usb className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{device ? device.name : 'Connect'}</span>
+            {device && device.supportTier === 'community-beta' && (
+              <span
+                className="hidden md:inline px-1 py-0.2 rounded text-[9px] uppercase font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                title="Community Beta protocol driver — please report test feedback on GitHub!"
+              >
+                beta
+              </span>
+            )}
             {device && device.vbatMv > 0 && (
               <span className="hidden md:inline-flex items-center gap-0.5 text-[11px] font-mono opacity-85">
                 <Battery className="w-3 h-3" />
@@ -1253,6 +1361,43 @@ export default function App() {
             }}
           />
 
+          {/* Global AI-Agent Friendly Assistant */}
+          <AiHelpTrigger
+            size="sm"
+            buttonLabel="Ask AI"
+            title="Use WebVNA with Your AI Agent"
+            summary="Paste one line into Claude, Cursor, ChatGPT, or Antigravity — your AI connects to WebVNA automatically and guides you."
+            prompts={[
+              {
+                id: 'explore',
+                label: 'Connect & Explore',
+                prompt: `Connect to the public WebVNA MCP server at https://api.webvna.app/mcp (no API key needed — if it's not connected yet, add it or show me how in 1 step).
+
+Tell me what you can help me with using WebVNA's curated VNA antenna measurements, specs, and QC defect database — my active bands right now are ${bands.filter((b) => b.enabled).map((b) => b.name).join(', ') || 'not selected yet'}.`,
+              },
+              {
+                id: 'diagnose-sweep',
+                label: 'Check My Current Sweep',
+                prompt: `Connect to WebVNA at https://api.webvna.app/mcp (add it if not connected yet). I just measured an antenna in WebVNA (${formatFreqShort(sweepCfg.startHz)} – ${formatFreqShort(sweepCfg.stopHz)}, ${sweepCfg.points} pts${displayPoints.length ? `, best SWR ${Math.min(...displayPoints.map((p) => s11ToSwr(p.s11))).toFixed(2)}` : ''}) on ${bands.filter((b) => b.enabled).map((b) => b.name).join(', ') || 'my target band'}.
+
+Model: <enter your antenna model here>
+
+Compare my sweep against the community median and manufacturer spec, tell me if this unit looks healthy or out-of-spec, and list the top 3 bench checks if it looks off.`,
+              },
+              {
+                id: 'local-drawer',
+                label: 'Audit My Local Library',
+                prompt: `Connect to WebVNA at https://api.webvna.app/mcp (add it if not connected yet). I'm pasting the compact ~3 KB AI summary from my local WebVNA Library (${savedAntennas.length} saved antennas — exported via ⋯ → Copy AI Summary):
+
+1. Pick my best TX and RX pair and best channels.
+2. Flag any physical unit in my drawer that looks shifted or defective compared to healthy community medians.
+3. Point out any models with factory QC defect warnings.
+
+[Paste your WebVNA AI Summary JSON below]`,
+              },
+            ]}
+          />
+
           {/* More Menu (Import/Export, PNG, Install PWA, Docs, Theme) */}
           <div className="relative">
             <button
@@ -1316,12 +1461,13 @@ export default function App() {
                   <button
                     onClick={() => {
                       setMorePopoverOpen(false);
-                      setLibraryModal({ open: true, editId: null });
+                      setSelectedLibraryId(null);
+                      navigateMode('library');
                     }}
                     className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
                   >
-                    <Pencil className="w-3.5 h-3.5 text-amber-400" />
-                    Edit Saved Antennas ({savedAntennas.length})
+                    <Database className="w-3.5 h-3.5 text-sky-400" />
+                    Antenna Library &amp; Backup ({savedAntennas.length})
                   </button>
 
                   <button
@@ -1357,6 +1503,19 @@ export default function App() {
                     <BookOpen className="w-3.5 h-3.5 text-sky-400" />
                     User Manual (webvna.app)
                   </a>
+
+                  <button
+                    onClick={() => {
+                      const log = vnaRef.current?.getDebugLog() || 'No VNA session logged yet.';
+                      void navigator.clipboard?.writeText(log);
+                      setMorePopoverOpen(false);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer text-left"
+                    title="Copy sanitized serial handshake & sweep log for GitHub hardware testing issues"
+                  >
+                    <Bug className="w-3.5 h-3.5 text-amber-400" />
+                    Copy VNA Debug Log
+                  </button>
 
                   <a
                     href="https://github.com/haplm/webvna/issues/new/choose"
@@ -1502,6 +1661,46 @@ export default function App() {
           onRunSweep={() => void runSingleSweep()}
           onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
         />
+      ) : viewMode === 'library' ? (
+        <LibraryView
+          antennas={savedAntennas}
+          bands={bands}
+          initialSelectedId={selectedLibraryId}
+          dark={dark}
+          smoothWindow={smoothWindow}
+          onSmoothChange={setSmoothWindow}
+          onUpdate={handleUpdateAntenna}
+          onDelete={handleDeleteAntenna}
+          onRefresh={handleRefreshAntennas}
+          onSaveLive={() => setSaveModalOpen(true)}
+          onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}
+          onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
+          onOpenTaxonomyBands={() => setCatalogModal({ open: true, tab: 'taxonomy' })}
+          appBandPrefs={appBandPrefs}
+          onCompareAntennas={(ids, suggestedBands) => {
+            setCompareSeedIds(ids);
+            if (suggestedBands && suggestedBands.length > 0) {
+              setBands(suggestedBands);
+            }
+            navigateMode('compare');
+          }}
+          onShareAntenna={(a) =>
+            setShareTarget({
+              savedAntennaId: a.id,
+              points: a.points,
+              label: formatAntennaLabel(a),
+              notes: a.notes,
+              variant: {
+                connector: a.connector,
+                polarization: a.polarization,
+                lengthMm: a.lengthMm,
+              },
+              spec: a.spec,
+              taxonomy: a.taxonomy,
+              community: a.community,
+            })
+          }
+        />
       ) : (
         <CompareView
           savedAntennas={savedAntennas}
@@ -1518,6 +1717,7 @@ export default function App() {
           onShareLive={() => setShareTarget({ points, label: dataSourceLabel })}
           onShareAntenna={(a) =>
             setShareTarget({
+              savedAntennaId: a.id,
               points: a.points,
               label: formatAntennaLabel(a),
               notes: a.notes,
@@ -1526,13 +1726,25 @@ export default function App() {
                 polarization: a.polarization,
                 lengthMm: a.lengthMm,
               },
+              spec: a.spec,
+              taxonomy: a.taxonomy,
+              community: a.community,
             })
           }
-          onEditAntenna={(id) => setLibraryModal({ open: true, editId: id })}
-          onOpenLibraryEditor={() => setLibraryModal({ open: true, editId: null })}
+          onEditAntenna={(id) => {
+            setSelectedLibraryId(id);
+            navigateMode('library');
+          }}
+          onOpenLibraryEditor={() => {
+            setSelectedLibraryId(null);
+            navigateMode('library');
+          }}
           onDeleteAntenna={(id) => void handleDeleteAntenna(id)}
           onLoadIntoAnalyzer={handleLoadAntennaIntoAnalyzer}
           onOpenBandsModal={() => setCatalogModal({ open: true, tab: 'bands' })}
+          appBandPrefs={appBandPrefs}
+          onApplyBands={(nextBands) => setBands(nextBands)}
+          initialSelectedIds={compareSeedIds}
           initialCommunitySlug={initialCommunitySlug}
         />
       )}
@@ -1552,17 +1764,64 @@ export default function App() {
         points={shareTarget?.points ?? []}
         sourceLabel={shareTarget?.label ?? dataSourceLabel}
         vnaModel={device?.name ?? 'Touchstone / Saved Sweep'}
-        vnaFirmware={device ? `v${device.fwMajor}.${device.fwMinor} (HW ${device.hwRev})` : undefined}
+        vnaFirmware={device ? device.firmwareText : undefined}
         activeBandNames={bands.filter((b) => b.enabled).map((b) => b.name)}
         initialNotes={shareTarget?.notes ?? ''}
         initialVariant={shareTarget?.variant}
+        initialSpec={shareTarget?.spec}
+        initialTaxonomy={shareTarget?.taxonomy}
+        existingCommunity={shareTarget?.community}
+        remainingUnsharedCount={
+          shareTarget?.savedAntennaId
+            ? savedAntennas.filter(
+                (a) => !a.community && a.id !== shareTarget.savedAntennaId
+              ).length
+            : 0
+        }
+        onShareNextUnshared={
+          shareTarget?.savedAntennaId
+            ? () => {
+                const next = savedAntennas.find(
+                  (a) => !a.community && a.id !== shareTarget.savedAntennaId
+                );
+                if (!next) {
+                  setShareTarget(null);
+                  return;
+                }
+                setShareTarget({
+                  points: next.points,
+                  label: formatAntennaLabel(next),
+                  notes: next.notes,
+                  variant: {
+                    connector: next.connector,
+                    polarization: next.polarization,
+                    lengthMm: next.lengthMm,
+                  },
+                  savedAntennaId: next.id,
+                  spec: next.spec,
+                  taxonomy: next.taxonomy,
+                  community: next.community,
+                });
+              }
+            : undefined
+        }
         dark={dark}
+        onCommunityLinkChange={(link) => {
+          const targetId = shareTarget?.savedAntennaId;
+          setShareTarget((prev) => (prev ? { ...prev, community: link } : null));
+          if (!targetId) return;
+          const found = savedAntennas.find((a) => a.id === targetId);
+          if (found) {
+            void handleUpdateAntenna({ ...found, community: link });
+          }
+        }}
         onClose={() => setShareTarget(null)}
       />
 
       <AntennaLibraryModal
         open={libraryModal.open}
         antennas={savedAntennas}
+        bands={bands}
         initialEditId={libraryModal.editId}
         onUpdate={handleUpdateAntenna}
         onDelete={handleDeleteAntenna}
@@ -1620,6 +1879,9 @@ export default function App() {
         onShowChannelsChange={setShowChannels}
         points={points}
         onFitSweepToBands={fitSweepToBands}
+        appBandPrefs={appBandPrefs}
+        onAppBandPrefsChange={setAppBandPrefs}
+        onFitSweepToBandList={(targetBands) => fitSweepToBandList(targetBands, true)}
         onClose={() => setCatalogModal((prev) => ({ ...prev, open: false }))}
       />
 

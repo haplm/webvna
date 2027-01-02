@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   DOMAINS,
   REGIONS,
+  RF_CATALOG,
   bandFromRfSet,
   filterCatalog,
   getRfSet,
@@ -11,6 +12,15 @@ import {
   type RFDomainId,
   type RFRegion,
 } from '../rf/catalog';
+import {
+  ANTENNA_DOMAINS,
+  buildBandsFromCatalogIds,
+  getApplicationsForDomain,
+  getCandidateCatalogIdsForApp,
+  resolveConfiguredCatalogIdsForApp,
+  type AntennaApplicationId,
+  type AppBandPrefs,
+} from '../rf/taxonomy';
 import {
   findNearestPoint,
   formatFreqShort,
@@ -21,7 +31,7 @@ import {
   type SweepPoint,
 } from '../rf/math';
 
-export type CatalogModalTab = 'bands' | 'markers';
+export type CatalogModalTab = 'bands' | 'markers' | 'taxonomy';
 
 export interface CustomBandSet {
   id: string;
@@ -56,6 +66,9 @@ interface RFCatalogModalProps {
   onShowChannelsChange: (v: boolean) => void;
   points: SweepPoint[];
   onFitSweepToBands: () => void;
+  appBandPrefs: AppBandPrefs;
+  onAppBandPrefsChange: (prefs: AppBandPrefs) => void;
+  onFitSweepToBandList?: (targetBands: MarkerBand[]) => void;
   onClose: () => void;
 }
 
@@ -147,9 +160,13 @@ export const RFCatalogModal: React.FC<RFCatalogModalProps> = ({
   onShowChannelsChange,
   points,
   onFitSweepToBands,
+  appBandPrefs,
+  onAppBandPrefsChange,
+  onFitSweepToBandList,
   onClose,
 }) => {
   const [tab, setTab] = useState<CatalogModalTab>(initialTab);
+  const [appliedSweepApp, setAppliedSweepApp] = useState<string | null>(null);
   const [domain, setDomain] = useState<RFDomainId>('fpv');
   const [query, setQuery] = useState('');
   const [selectedBandId, setSelectedBandId] = useState<string | null>(bands[0]?.id ?? null);
@@ -382,6 +399,21 @@ export const RFCatalogModal: React.FC<RFCatalogModalProps> = ({
             >
               Standalone Markers ({markers.length})
             </button>
+            <button
+              onClick={() => setTab('taxonomy')}
+              className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                tab === 'taxonomy'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Antenna Type Bands
+              {Object.keys(appBandPrefs).length > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300">
+                  {Object.keys(appBandPrefs).length}
+                </span>
+              )}
+            </button>
           </div>
 
           <button
@@ -392,6 +424,154 @@ export const RFCatalogModal: React.FC<RFCatalogModalProps> = ({
           </button>
         </div>
 
+        {tab === 'taxonomy' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold">Antenna Type Bands</h3>
+                <p className="text-[11px] text-slate-500">
+                  Pick which RF bands matter to you for each antenna type. Used automatically across Library (Auto mode), Compare, and one-click VNA sweep range fitting.
+                </p>
+              </div>
+              {Object.keys(appBandPrefs).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onAppBandPrefsChange({})}
+                  className="px-2.5 py-1 rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 text-[11px] cursor-pointer"
+                >
+                  Reset All to Defaults
+                </button>
+              )}
+            </div>
+
+            {ANTENNA_DOMAINS.map((dom) => {
+              const apps = getApplicationsForDomain(dom.id);
+              return (
+                <div key={dom.id} className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: dom.color }}
+                    />
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      {dom.label}
+                    </h4>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    {apps.map((app) => {
+                      const candidateIds = getCandidateCatalogIdsForApp(dom.id, app.id);
+                      const activeIds = resolveConfiguredCatalogIdsForApp(app.id, appBandPrefs);
+                      const isCustom = Boolean(appBandPrefs[app.id]?.length);
+                      const activeBands = buildBandsFromCatalogIds(activeIds);
+                      const sweepRangeLabel = (() => {
+                        if (!activeBands.length) return null;
+                        const lo = Math.min(...activeBands.map((b) => b.startHz));
+                        const hi = Math.max(...activeBands.map((b) => b.stopHz));
+                        const pad = Math.round((hi - lo) * 0.12);
+                        return `${formatFreqShort(Math.max(50_000, lo - pad))}–${formatFreqShort(Math.min(6_300_000_000, hi + pad))}`;
+                      })();
+
+                      const toggleBand = (rfId: string) => {
+                        const next = activeIds.includes(rfId)
+                          ? activeIds.length > 1
+                            ? activeIds.filter((x) => x !== rfId)
+                            : activeIds
+                          : [...activeIds, rfId];
+                        onAppBandPrefsChange({ ...appBandPrefs, [app.id]: next });
+                      };
+
+                      const resetApp = (appId: AntennaApplicationId) => {
+                        const next = { ...appBandPrefs };
+                        delete next[appId];
+                        onAppBandPrefsChange(next);
+                      };
+
+                      return (
+                        <div
+                          key={app.id}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                {app.label}
+                              </span>
+                              {isCustom && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
+                                  Custom
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={() => resetApp(app.id)}
+                                  className="text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer"
+                                >
+                                  Reset
+                                </button>
+                              )}
+                              {onFitSweepToBandList && activeBands.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onFitSweepToBandList(activeBands);
+                                    setAppliedSweepApp(app.id);
+                                    setTimeout(() => setAppliedSweepApp(null), 2000);
+                                  }}
+                                  className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 inline-flex items-center gap-1 cursor-pointer"
+                                  title="Set LiteVNA sweep range & toolbar bands to cover all enabled bands for this antenna type"
+                                >
+                                  {appliedSweepApp === app.id ? (
+                                    <>
+                                      <Check className="w-3 h-3" /> Sweep Applied
+                                    </>
+                                  ) : (
+                                    <>Set VNA Sweep ({sweepRangeLabel})</>
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {candidateIds.map((rfId) => {
+                              const rf = RF_CATALOG.find((x) => x.id === rfId);
+                              if (!rf) return null;
+                              const enabled = activeIds.includes(rf.id);
+                              return (
+                                <button
+                                  key={rf.id}
+                                  type="button"
+                                  onClick={() => toggleBand(rf.id)}
+                                  className={`px-2 py-1 rounded-md border text-[11px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                    enabled
+                                      ? 'border-sky-500 bg-sky-500/20 text-sky-300 font-semibold'
+                                      : 'border-slate-300 dark:border-slate-700 text-slate-500 hover:border-sky-500/60'
+                                  }`}
+                                >
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{ backgroundColor: rf.color }}
+                                  />
+                                  <span>{rf.name}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+        <>
         {/* Top filter strip: Domains + Region + Search + Active chips */}
         <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 bg-slate-50/50 dark:bg-slate-950/30">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -889,6 +1069,8 @@ export const RFCatalogModal: React.FC<RFCatalogModalProps> = ({
             )}
           </div>
         </div>
+        </>
+        )}
 
         {/* Footer */}
         <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 flex justify-end bg-slate-50 dark:bg-slate-950/60">

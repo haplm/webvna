@@ -202,6 +202,7 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
     const yOf = (v: number) => padT + (1 - (v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
 
     // 1. Shaded Marker Bands
+    const visibleBands: { b: MarkerBand; x0: number; x1: number }[] = [];
     if (showBands) {
       for (const b of bands) {
         if (!b.enabled) continue;
@@ -209,8 +210,9 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
         const x0 = Math.max(padL, xOf(b.startHz));
         const x1 = Math.min(padL + plotW, xOf(b.stopHz));
         if (x1 <= x0) continue;
+        visibleBands.push({ b, x0, x1 });
 
-        ctx.fillStyle = b.color + (dark ? '22' : '26');
+        ctx.fillStyle = b.color + (dark ? '1c' : '22');
         ctx.fillRect(x0, padT, x1 - x0, plotH);
 
         ctx.save();
@@ -230,15 +232,6 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
           ctx.stroke();
         }
         ctx.restore();
-
-        ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
-        const lw = ctx.measureText(b.name).width;
-        if (x1 - x0 >= Math.min(lw + 6, 36)) {
-          ctx.fillStyle = b.color;
-          ctx.textAlign = 'center';
-          const lx = Math.max(x0 + lw / 2 + 3, Math.min((x0 + x1) / 2, x1 - lw / 2 - 3));
-          ctx.fillText(b.name, lx, padT + 12);
-        }
       }
     }
 
@@ -296,42 +289,55 @@ export const FrequencyChart: React.FC<FrequencyChartProps> = ({
       ctx.fillText(formatFreqAxis(f), x, padT + plotH + 15);
     }
 
-    // 3. Staggered Band Channel Markers
+    // 3. Per-Band Row-Aligned Channel Markers (all channels of one band stay on one horizontal row)
     if (showBands && showChannels) {
-      const chList: { band: MarkerBand; label: string; freqHz: number; color: string }[] = [];
-      for (const b of bands) {
-        if (!b.enabled) continue;
-        for (const ch of b.channels) {
-          if (ch.enabled && ch.freqHz >= fStart && ch.freqHz <= fStop) {
-            chList.push({ band: b, label: ch.label, freqHz: ch.freqHz, color: ch.color || b.color });
-          }
-        }
-      }
-      chList.sort((a, b) => a.freqHz - b.freqHz);
-      const rowRight: number[] = [];
-
+      const laneIntervals: [number, number][][] = [];
       ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      for (const ch of chList) {
-        const x = xOf(ch.freqHz);
-        ctx.save();
-        ctx.setLineDash([2, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x, padT);
-        ctx.lineTo(x, padT + plotH);
-        ctx.strokeStyle = ch.color + '80';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.restore();
 
-        const lw = ctx.measureText(ch.label).width;
-        const lx = Math.max(padL + 2, Math.min(x - lw / 2, padL + plotW - lw - 2));
-        let row = 0;
-        while (row < rowRight.length && lx < rowRight[row] + 4) row++;
-        if (row < 4) {
-          rowRight[row] = lx + lw;
-          ctx.fillStyle = ch.color;
-          ctx.textAlign = 'left';
-          ctx.fillText(ch.label, lx, padT + 24 + row * 12);
+      for (const { b } of visibleBands) {
+        const bandChannels = b.channels
+          .filter((ch) => ch.enabled && ch.freqHz >= fStart && ch.freqHz <= fStop)
+          .sort((a, c) => a.freqHz - c.freqHz);
+        if (!bandChannels.length) continue;
+
+        const firstX = xOf(bandChannels[0].freqHz) - 10;
+        const lastX = xOf(bandChannels[bandChannels.length - 1].freqHz) + 10;
+
+        // Assign one consistent horizontal lane for this entire band
+        let lane = 0;
+        while (
+          lane < laneIntervals.length &&
+          laneIntervals[lane].some(([a, c]) => firstX < c && lastX > a)
+        ) {
+          lane++;
+        }
+        if (!laneIntervals[lane]) laneIntervals[lane] = [];
+        laneIntervals[lane].push([firstX, lastX]);
+
+        let lastRight = -Infinity;
+        for (const ch of bandChannels) {
+          const x = xOf(ch.freqHz);
+          const color = ch.color || b.color;
+          ctx.save();
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + plotH);
+          ctx.strokeStyle = color + '66';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+
+          if (lane < 6) {
+            const lw = ctx.measureText(ch.label).width;
+            const lx = Math.max(padL + 2, Math.min(x - lw / 2, padL + plotW - lw - 2));
+            if (lx >= lastRight + 3) {
+              lastRight = lx + lw;
+              ctx.fillStyle = color;
+              ctx.textAlign = 'left';
+              ctx.fillText(ch.label, lx, padT + 13 + lane * 12);
+            }
+          }
         }
       }
     }
