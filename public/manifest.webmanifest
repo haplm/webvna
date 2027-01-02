@@ -1,7 +1,7 @@
 {
   "name": "WebVNA — Vector Network Analyzer",
   "short_name": "WebVNA",
-  "description": "Browser-based Web Serial VNA client for LiteVNA-64 & NanoVNA-V2 with Smith Chart, VSWR, Return Loss, Live Tune, Cable TDR/Z0, Filter/Choke Check, and Multi-Antenna Compare.",
+  "description": "Browser-based Web Serial VNA client for LiteVNA & NanoVNA analyzers with Smith Chart, VSWR, Return Loss, Live Tune, Cable TDR/Z0, Filter/Choke Check, and Multi-Antenna Compare.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#020617",

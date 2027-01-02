@@ -270,8 +270,8 @@ export const TdrWiringDiagram: React.FC = () => (
     <svg viewBox="0 0 760 225" width="100%" style={{ display: 'block' }} aria-label="Cable TDR and Coax Z0 measurement wiring diagram">
       {/* VNA box */}
       <rect x="16" y="42" width="142" height="122" rx="10" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.6" />
-      <text x="87" y="72" fill="#38bdf8" fontSize="12" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">LiteVNA-64</text>
-      <text x="87" y="90" fill="#94a3b8" fontSize="10" textAnchor="middle" fontFamily="sans-serif">NanoVNA-V2</text>
+      <text x="87" y="72" fill="#38bdf8" fontSize="12" fontWeight="700" textAnchor="middle" fontFamily="sans-serif">Your VNA</text>
+      <text x="87" y="90" fill="#94a3b8" fontSize="10" textAnchor="middle" fontFamily="sans-serif">LiteVNA · NanoVNA</text>
       <rect x="128" y="96" width="36" height="24" rx="4" fill="#0284c7" />
       <text x="146" y="112" fill="#ffffff" fontSize="10" fontWeight="700" textAnchor="middle" fontFamily="monospace">P1</text>
 
@@ -447,6 +447,97 @@ export const CalibrationPlaneDiagram: React.FC = () => (
       </text>
       <text x="584" y="124" fill="#cbd5e1" fontSize="10" fontFamily="sans-serif">
         phase by ~180°!
+      </text>
+    </svg>
+  </DiagramFrame>
+);
+
+export const RealizedGainDiagram: React.FC = () => (
+  <DiagramFrame
+    title="How WebVNA Estimates Realized Gain & End-to-End Link Budget"
+    caption="A VNA measures impedance matching (S11 Mismatch Loss), not radiation efficiency. Combining your measured Mismatch Loss with lab/manufacturer Gain & Axial Ratio reveals real-world performance per channel."
+  >
+    <svg viewBox="0 0 760 220" width="100%" style={{ display: 'block' }} aria-label="Realized Gain and Link Budget pipeline diagram">
+      {/* Box 1: Measured VNA S11 */}
+      <rect x="12" y="18" width="214" height="84" rx="10" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
+      <text x="26" y="40" fill="#38bdf8" fontSize="11" fontWeight="700" fontFamily="sans-serif">
+        1. Your VNA Sweep (S11)
+      </text>
+      <text x="26" y="59" fill="#cbd5e1" fontSize="10" fontFamily="sans-serif">
+        Measures impedance match of
+      </text>
+      <text x="26" y="74" fill="#cbd5e1" fontSize="10" fontFamily="sans-serif">
+        your exact physical unit (#1, #2…)
+      </text>
+      <text x="26" y="92" fill="#34d399" fontSize="10" fontFamily="monospace">
+        ML(f) = −10·log₁₀(1 − |S₁₁|²)
+      </text>
+
+      {/* Box 2: Manufacturer / Lab Spec */}
+      <rect x="12" y="118" width="214" height="84" rx="10" fill="#0f172a" stroke="#a78bfa" strokeWidth="1.5" />
+      <text x="26" y="140" fill="#a78bfa" fontSize="11" fontWeight="700" fontFamily="sans-serif">
+        2. Lab / Manufacturer Spec
+      </text>
+      <text x="26" y="159" fill="#cbd5e1" fontSize="10" fontFamily="sans-serif">
+        Radiation efficiency, pattern,
+      </text>
+      <text x="26" y="174" fill="#cbd5e1" fontSize="10" fontFamily="sans-serif">
+        Nominal Gain, Axial Ratio &amp; BW
+      </text>
+      <text x="26" y="192" fill="#c4b5fd" fontSize="10" fontFamily="monospace">
+        Preset / AI Prompt / Manual
+      </text>
+
+      {/* Connecting arrows into Box 3 */}
+      <path d="M 226 60 L 260 60 L 260 110 L 284 110" fill="none" stroke="#38bdf8" strokeWidth="1.8" />
+      <path d="M 226 160 L 260 160 L 260 110 L 284 110" fill="none" stroke="#a78bfa" strokeWidth="1.8" />
+      <polygon points="288,110 278,105 278,115" fill="#e2e8f0" />
+
+      {/* Box 3: Unit Realized Gain + Health */}
+      <rect x="290" y="34" width="210" height="152" rx="10" fill="#082f49" stroke="#38bdf8" strokeWidth="1.6" />
+      <text x="304" y="58" fill="#f8fafc" fontSize="12" fontWeight="700" fontFamily="sans-serif">
+        Unit Realized Gain
+      </text>
+      <text x="304" y="80" fill="#38bdf8" fontSize="11.5" fontWeight="700" fontFamily="monospace">
+        G_real(f) ≈ G_spec − ML(f)
+      </text>
+      <rect x="304" y="96" width="182" height="36" rx="6" fill="rgba(16,185,129,0.14)" stroke="rgba(16,185,129,0.4)" />
+      <text x="314" y="112" fill="#34d399" fontSize="10" fontWeight="700" fontFamily="sans-serif">
+        Unit Health Check
+      </text>
+      <text x="314" y="126" fill="#cbd5e1" fontSize="9.5" fontFamily="monospace">
+        In Spec / Marginal / Shifted
+      </text>
+      <text x="304" y="154" fill="#cbd5e1" fontSize="9.8" fontFamily="sans-serif">
+        + VTX PA Safety (low SWR)
+      </text>
+      <text x="304" y="170" fill="#cbd5e1" fontSize="9.8" fontFamily="sans-serif">
+        + VRX Gain &amp; Axial Ratio score
+      </text>
+
+      {/* Arrow into Box 4 */}
+      <line x1="500" y1="110" x2="534" y2="110" stroke="#34d399" strokeWidth="2" />
+      <polygon points="538,110 528,105 528,115" fill="#34d399" />
+
+      {/* Box 4: TX + RX Link Budget */}
+      <rect x="540" y="34" width="208" height="152" rx="10" fill="#064e3b" stroke="#34d399" strokeWidth="1.6" />
+      <text x="554" y="58" fill="#f8fafc" fontSize="12" fontWeight="700" fontFamily="sans-serif">
+        TX + RX Link Budget
+      </text>
+      <text x="554" y="80" fill="#6ee7b7" fontSize="10.5" fontWeight="700" fontFamily="monospace">
+        G_tx(f) + G_rx(f) − L_pol
+      </text>
+      <text x="554" y="106" fill="#d1fae5" fontSize="10" fontFamily="sans-serif">
+        • RHCP ↔ RHCP : 0 dB loss
+      </text>
+      <text x="554" y="124" fill="#fde68a" fontSize="10" fontFamily="sans-serif">
+        • Linear ↔ CP : −3.0 dB loss
+      </text>
+      <text x="554" y="142" fill="#fda4af" fontSize="10" fontWeight="700" fontFamily="sans-serif">
+        • RHCP ↔ LHCP : −20 dB alert!
+      </text>
+      <text x="554" y="168" fill="#a7f3d0" fontSize="9.5" fontFamily="monospace">
+        Finds Best &amp; Weakest Channel
       </text>
     </svg>
   </DiagramFrame>

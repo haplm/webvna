@@ -140,7 +140,7 @@ export default function App() {
             }}
           />
           <TopNavItem
-            label="User Manual"
+            label="Manual"
             href="/docs/overview"
             icon={<BookOpen size={15} />}
             isSelected={route.page === 'docs'}
@@ -172,7 +172,7 @@ export default function App() {
           <Button
             variant="primary"
             size="sm"
-            label="Launch App"
+            label="Launch app"
             href={APP_URL}
             endContent={<ArrowRight size={14} />}
           />
@@ -185,7 +185,10 @@ export default function App() {
     <Theme theme={themes[defaultThemeSlug]} mode={mode}>
       {route.page === 'home' ? (
         <AppShell height="auto" variant="surface" topNav={topNav}>
-          <LandingPage onOpenDocs={navigateDocs} onOpenAntennas={() => navigateAntennas(null)} />
+          <LandingPage
+            onOpenDocs={navigateDocs}
+            onOpenAntennas={(slug) => navigateAntennas(slug ?? null)}
+          />
         </AppShell>
       ) : route.page === 'antennas' ? (
         <AppShell height="auto" variant="surface" topNav={topNav}>
@@ -206,11 +209,7 @@ export default function App() {
             />
           }
         >
-          <ManualContent
-            activeId={route.sectionId}
-            onSelect={(id) => navigateDocs(id)}
-            onBackHome={navigateHome}
-          />
+          <ManualContent activeId={route.sectionId} onSelect={(id) => navigateDocs(id)} />
         </AppShell>
       )}
     </Theme>

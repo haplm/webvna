@@ -1,0 +1,7 @@
+/*
+ * Fonts of the webvna theme, self-hosted from npm: the site's CSP allows
+ * fonts only from its own origin (font-src 'self' data:).
+ */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/space-grotesk/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";

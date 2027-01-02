@@ -12,6 +12,9 @@
   "dependencies": {
     "@astryxdesign/core": "latest",
     "@astryxdesign/theme-neutral": "latest",
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/space-grotesk": "^6.0.0",
     "@stylexjs/stylex": "latest",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
